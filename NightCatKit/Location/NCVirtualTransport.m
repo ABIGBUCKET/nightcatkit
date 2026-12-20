@@ -61,13 +61,13 @@ static NSString * const NCEndpointIdentifier = @"com.nightcat.virtual.gps";
 
 - (void)close {
     dispatch_sync(_queue, ^{
-        if (self->_fd >= 0) { ::close(self->_fd); self->_fd = -1; }
+        if (self->_fd >= 0) { close(self->_fd); self->_fd = -1; }
     });
 }
 
 - (void)nudge {
     dispatch_async(_queue, ^{
-        if (self->_fd >= 0) ::shutdown(self->_fd, SHUT_RDWR);
+        if (self->_fd >= 0) shutdown(self->_fd, SHUT_RDWR);
     });
 }
 
@@ -100,7 +100,7 @@ static NSString * const NCEndpointIdentifier = @"com.nightcat.virtual.gps";
 - (nullable NSData *)readExactLength:(NSUInteger)length timeout:(NSTimeInterval)timeout timedOut:(bool *)timedOut error:(NSError * _Nullable * _Nullable)error {
     NSMutableData *out = [NSMutableData dataWithLength:length];
     uint8_t *bytes = out.mutableBytes;
-    NSUInteger got = 0;
+    __block NSUInteger got = 0;
     __block BOOL timed = NO, failed = NO;
     dispatch_sync(_queue, ^{
         if (self->_fd < 0) { failed = YES; return; }
@@ -207,7 +207,7 @@ static NSString *NCDiag(NSString *key, NSString *detail) {
     // createConnectionWithType:andIdentifier:
     SEL createConn = NSSelectorFromString(@"createConnectionWithType:andIdentifier:");
     if (![client respondsToSelector:createConn]) {
-        ::close(theirs); ::close(ours);
+        close(theirs); close(ours);
         return [NSError errorWithDomain:NCVirtualErrorDomain code:5
                                userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.create_conn(missing selector)"}];
     }
@@ -215,7 +215,7 @@ static NSString *NCDiag(NSString *key, NSString *detail) {
     // createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:
     SEL createEndpoint = NSSelectorFromString(@"createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:");
     if (![client respondsToSelector:createEndpoint]) {
-        ::close(theirs); ::close(ours);
+        close(theirs); close(ours);
         return [NSError errorWithDomain:NCVirtualErrorDomain code:7
                                userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.create_endpoint(missing selector)"}];
     }
@@ -223,7 +223,7 @@ static NSString *NCDiag(NSString *key, NSString *detail) {
     id connection = ((id(*)(id, SEL, NSString *, NSString *))objc_msgSend)
         (client, createConn, NCTransportType, uuid);
     if (!connection) {
-        ::close(theirs); ::close(ours);
+        close(theirs); close(ours);
         return [NSError errorWithDomain:NCVirtualErrorDomain code:6
                                userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.create_conn(nil)"}];
     }
@@ -301,7 +301,7 @@ static NSString *NCDiag(NSString *key, NSString *detail) {
         ((void(*)(id, SEL, NSString *))objc_msgSend)(client, destroyConnection, _connectionUUID);
     }
     [_socket close];
-    if (_deviceFD >= 0) { ::close(_deviceFD); _deviceFD = -1; }
+    if (_deviceFD >= 0) { close(_deviceFD); _deviceFD = -1; }
     [self emit:NCVirtualEventClosed detail:nil data:nil];
 }
 
