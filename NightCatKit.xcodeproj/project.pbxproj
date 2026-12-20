@@ -1,0 +1,478 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = ();
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		NC000000000000000000000002B /* NightCatKitApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000002 /* NightCatKitApp.swift */; };
+		NC000000000000000000000003B /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000003 /* RootView.swift */; };
+		NC000000000000000000000004B /* LogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000004 /* LogStore.swift */; };
+		NC000000000000000000000005B /* SignalTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000005 /* SignalTab.swift */; };
+		NC000000000000000000000006B /* SecondStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000006 /* SecondStore.swift */; };
+		NC000000000000000000000007B /* StatusBarArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000007 /* StatusBarArchive.swift */; };
+		NC000000000000000000000008B /* BinaryPlist.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000008 /* BinaryPlist.swift */; };
+		NC000000000000000000000009B /* NeoSpringView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000009 /* NeoSpringView.swift */; };
+		NC00000000000000000000000AB /* SoundTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000000A /* SoundTab.swift */; };
+		NC00000000000000000000000BB /* SoundTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000000B /* SoundTarget.swift */; };
+		NC00000000000000000000000CB /* SoundViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000000C /* SoundViews.swift */; };
+		NC00000000000000000000000DB /* AppSoundFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000000D /* AppSoundFiles.swift */; };
+		NC00000000000000000000000EB /* AppSoundCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000000E /* AppSoundCodec.swift */; };
+		NC00000000000000000000000FB /* AppSoundStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000000F /* AppSoundStore.swift */; };
+		NC000000000000000000000010B /* ContainerOriginals.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000010 /* ContainerOriginals.swift */; };
+		NC000000000000000000000011B /* FilePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000011 /* FilePicker.swift */; };
+		NC000000000000000000000012B /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000012 /* Localization.swift */; };
+		NC000000000000000000000013B /* Support.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000013 /* Support.swift */; };
+		NC000000000000000000000014B /* FiveGTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000014 /* FiveGTab.swift */; };
+		NC000000000000000000000015B /* CarrierStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000015 /* CarrierStore.swift */; };
+		NC000000000000000000000016B /* OverlayKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000016 /* OverlayKeys.swift */; };
+		NC000000000000000000000017B /* AdRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000017 /* AdRules.swift */; };
+		NC000000000000000000000018B /* AdLockStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000018 /* AdLockStore.swift */; };
+		NC000000000000000000000019B /* AdLockTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000019 /* AdLockTab.swift */; };
+		NC00000000000000000000001AB /* LocationTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001A /* LocationTab.swift */; };
+		NC00000000000000000000001BB /* LocationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001B /* LocationStore.swift */; };
+		NC00000000000000000000001CB /* GPXRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001C /* GPXRoute.swift */; };
+		NC00000000000000000000001DB /* NMEA.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001D /* NMEA.swift */; };
+		NC00000000000000000000001EB /* IAP2Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001E /* IAP2Link.swift */; };
+		NC00000000000000000000001FB /* MFiSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001F /* MFiSigner.swift */; };
+		NC000000000000000000000020B /* worse_query.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000020 /* worse_query.m */; };
+		NC000000000000000000000021B /* GXEntitlementsReader.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000021 /* GXEntitlementsReader.m */; };
+		NC000000000000000000000022B /* GXCacheDirectory.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000022 /* GXCacheDirectory.m */; };
+		NC000000000000000000000023B /* GXCustomizationAccess.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000023 /* GXCustomizationAccess.m */; };
+		NC000000000000000000000024B /* GXLaunchServicesDatabase.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000024 /* GXLaunchServicesDatabase.m */; };
+		NC000000000000000000000025B /* GXLaunchServicesParser.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000025 /* GXLaunchServicesParser.m */; };
+		NC000000000000000000000026B /* NCVirtualTransport.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000026 /* NCVirtualTransport.m */; };
+		NC000000000000000000000027B /* NCIAP2Wire.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000027 /* NCIAP2Wire.m */; };
+		NC000000000000000000000028B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000028 /* Assets.xcassets */; };
+		NC000000000000000000000029B /* certificate.p7b in Resources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000029 /* certificate.p7b */; };
+		NC00000000000000000000002AB /* identity.pk8 in Resources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000002A /* identity.pk8 */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		NC000000000000000000000002 /* NightCatKitApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightCatKitApp.swift; sourceTree = "<group>"; };
+		NC000000000000000000000003 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		NC000000000000000000000004 /* LogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogStore.swift; sourceTree = "<group>"; };
+		NC000000000000000000000005 /* SignalTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalTab.swift; sourceTree = "<group>"; };
+		NC000000000000000000000006 /* SecondStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecondStore.swift; sourceTree = "<group>"; };
+		NC000000000000000000000007 /* StatusBarArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarArchive.swift; sourceTree = "<group>"; };
+		NC000000000000000000000008 /* BinaryPlist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BinaryPlist.swift; sourceTree = "<group>"; };
+		NC000000000000000000000009 /* NeoSpringView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeoSpringView.swift; sourceTree = "<group>"; };
+		NC00000000000000000000000A /* SoundTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundTab.swift; sourceTree = "<group>"; };
+		NC00000000000000000000000B /* SoundTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundTarget.swift; sourceTree = "<group>"; };
+		NC00000000000000000000000C /* SoundViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundViews.swift; sourceTree = "<group>"; };
+		NC00000000000000000000000D /* AppSoundFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSoundFiles.swift; sourceTree = "<group>"; };
+		NC00000000000000000000000E /* AppSoundCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSoundCodec.swift; sourceTree = "<group>"; };
+		NC00000000000000000000000F /* AppSoundStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSoundStore.swift; sourceTree = "<group>"; };
+		NC000000000000000000000010 /* ContainerOriginals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerOriginals.swift; sourceTree = "<group>"; };
+		NC000000000000000000000011 /* FilePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilePicker.swift; sourceTree = "<group>"; };
+		NC000000000000000000000012 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
+		NC000000000000000000000013 /* Support.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Support.swift; sourceTree = "<group>"; };
+		NC000000000000000000000014 /* FiveGTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FiveGTab.swift; sourceTree = "<group>"; };
+		NC000000000000000000000015 /* CarrierStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarrierStore.swift; sourceTree = "<group>"; };
+		NC000000000000000000000016 /* OverlayKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayKeys.swift; sourceTree = "<group>"; };
+		NC000000000000000000000017 /* AdRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdRules.swift; sourceTree = "<group>"; };
+		NC000000000000000000000018 /* AdLockStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdLockStore.swift; sourceTree = "<group>"; };
+		NC000000000000000000000019 /* AdLockTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdLockTab.swift; sourceTree = "<group>"; };
+		NC00000000000000000000001A /* LocationTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationTab.swift; sourceTree = "<group>"; };
+		NC00000000000000000000001B /* LocationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationStore.swift; sourceTree = "<group>"; };
+		NC00000000000000000000001C /* GPXRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPXRoute.swift; sourceTree = "<group>"; };
+		NC00000000000000000000001D /* NMEA.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NMEA.swift; sourceTree = "<group>"; };
+		NC00000000000000000000001E /* IAP2Link.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IAP2Link.swift; sourceTree = "<group>"; };
+		NC00000000000000000000001F /* MFiSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MFiSigner.swift; sourceTree = "<group>"; };
+		NC000000000000000000000020 /* worse_query.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = worse_query.m; sourceTree = "<group>"; };
+		NC000000000000000000000021 /* GXEntitlementsReader.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXEntitlementsReader.m; sourceTree = "<group>"; };
+		NC000000000000000000000022 /* GXCacheDirectory.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXCacheDirectory.m; sourceTree = "<group>"; };
+		NC000000000000000000000023 /* GXCustomizationAccess.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXCustomizationAccess.m; sourceTree = "<group>"; };
+		NC000000000000000000000024 /* GXLaunchServicesDatabase.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXLaunchServicesDatabase.m; sourceTree = "<group>"; };
+		NC000000000000000000000025 /* GXLaunchServicesParser.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXLaunchServicesParser.m; sourceTree = "<group>"; };
+		NC000000000000000000000026 /* NCVirtualTransport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NCVirtualTransport.m; sourceTree = "<group>"; };
+		NC000000000000000000000027 /* NCIAP2Wire.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NCIAP2Wire.m; sourceTree = "<group>"; };
+		NC00000000000000000000002B /* worse_query.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = worse_query.h; sourceTree = "<group>"; };
+		NC00000000000000000000002C /* GXEntitlementsReader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXEntitlementsReader.h; sourceTree = "<group>"; };
+		NC00000000000000000000002D /* GXCacheDirectory.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXCacheDirectory.h; sourceTree = "<group>"; };
+		NC00000000000000000000002E /* GXCustomizationAccess.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXCustomizationAccess.h; sourceTree = "<group>"; };
+		NC00000000000000000000002F /* GXLaunchServicesDatabase.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXLaunchServicesDatabase.h; sourceTree = "<group>"; };
+		NC000000000000000000000030 /* GXLaunchServicesParser.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXLaunchServicesParser.h; sourceTree = "<group>"; };
+		NC000000000000000000000031 /* NCVirtualTransport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NCVirtualTransport.h; sourceTree = "<group>"; };
+		NC000000000000000000000032 /* NCIAP2Wire.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NCIAP2Wire.h; sourceTree = "<group>"; };
+		NC000000000000000000000033 /* Bridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Bridge.h; sourceTree = "<group>"; };
+		NC000000000000000000000028 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		NC000000000000000000000029 /* certificate.p7b */ = {isa = PBXFileReference; lastKnownFileType = file; path = certificate.p7b; sourceTree = "<group>"; };
+		NC00000000000000000000002A /* identity.pk8 */ = {isa = PBXFileReference; lastKnownFileType = file; path = identity.pk8; sourceTree = "<group>"; };
+		NC000000000000000000000034 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		NC000000000000000000000035 /* NightCatKit.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NightCatKit.entitlements; sourceTree = "<group>"; };
+		NC000000000000000000000036 /* NightCatKit.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NightCatKit.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		NC000000000000000000000037 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		NC000000000000000000000038 /* = main group */ = {
+			isa = PBXGroup;
+			children = (
+				NC000000000000000000000039 /* NightCatKit */,
+				NC00000000000000000000003A /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		NC000000000000000000000039 /* NightCatKit */ = {
+			isa = PBXGroup;
+			children = (
+				NC00000000000000000000003B /* Root */,
+				NC00000000000000000000003C /* Shared */,
+				NC00000000000000000000003D /* Signal */,
+				NC00000000000000000000003E /* Sound */,
+				NC00000000000000000000003F /* FiveG */,
+				NC000000000000000000000040 /* AdLock */,
+				NC000000000000000000000041 /* Location */,
+				NC000000000000000000000034 /* Info.plist */,
+				NC000000000000000000000035 /* NightCatKit.entitlements */,
+			);
+			path = NightCatKit;
+			sourceTree = "<group>";
+		};
+		NC00000000000000000000003B /* Root */ = {
+			isa = PBXGroup;
+			children = (
+				NC000000000000000000000002 /* NightCatKitApp.swift */,
+				NC000000000000000000000003 /* RootView.swift */,
+				NC000000000000000000000033 /* Bridge.h */,
+				NC000000000000000000000028 /* Assets.xcassets */,
+			);
+			sourceTree = "<group>";
+		};
+		NC00000000000000000000003C /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				NC000000000000000000000004 /* LogStore.swift */,
+				NC000000000000000000000020 /* worse_query.m */,
+				NC000000000000000000000021 /* GXEntitlementsReader.m */,
+				NC000000000000000000000022 /* GXCacheDirectory.m */,
+				NC000000000000000000000023 /* GXCustomizationAccess.m */,
+				NC000000000000000000000024 /* GXLaunchServicesDatabase.m */,
+				NC000000000000000000000025 /* GXLaunchServicesParser.m */,
+				NC00000000000000000000002B /* worse_query.h */,
+				NC00000000000000000000002C /* GXEntitlementsReader.h */,
+				NC00000000000000000000002D /* GXCacheDirectory.h */,
+				NC00000000000000000000002E /* GXCustomizationAccess.h */,
+				NC00000000000000000000002F /* GXLaunchServicesDatabase.h */,
+				NC000000000000000000000030 /* GXLaunchServicesParser.h */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		NC00000000000000000000003D /* Signal */ = {
+			isa = PBXGroup;
+			children = (
+				NC000000000000000000000005 /* SignalTab.swift */,
+				NC000000000000000000000006 /* SecondStore.swift */,
+				NC000000000000000000000007 /* StatusBarArchive.swift */,
+				NC000000000000000000000008 /* BinaryPlist.swift */,
+				NC000000000000000000000009 /* NeoSpringView.swift */,
+			);
+			path = Signal;
+			sourceTree = "<group>";
+		};
+		NC00000000000000000000003E /* Sound */ = {
+			isa = PBXGroup;
+			children = (
+				NC00000000000000000000000A /* SoundTab.swift */,
+				NC00000000000000000000000B /* SoundTarget.swift */,
+				NC00000000000000000000000C /* SoundViews.swift */,
+				NC00000000000000000000000D /* AppSoundFiles.swift */,
+				NC00000000000000000000000E /* AppSoundCodec.swift */,
+				NC00000000000000000000000F /* AppSoundStore.swift */,
+				NC000000000000000000000010 /* ContainerOriginals.swift */,
+				NC000000000000000000000011 /* FilePicker.swift */,
+				NC000000000000000000000012 /* Localization.swift */,
+				NC000000000000000000000013 /* Support.swift */,
+			);
+			path = Sound;
+			sourceTree = "<group>";
+		};
+		NC00000000000000000000003F /* FiveG */ = {
+			isa = PBXGroup;
+			children = (
+				NC000000000000000000000014 /* FiveGTab.swift */,
+				NC000000000000000000000015 /* CarrierStore.swift */,
+				NC000000000000000000000016 /* OverlayKeys.swift */,
+			);
+			path = FiveG;
+			sourceTree = "<group>";
+		};
+		NC000000000000000000000040 /* AdLock */ = {
+			isa = PBXGroup;
+			children = (
+				NC000000000000000000000017 /* AdRules.swift */,
+				NC000000000000000000000018 /* AdLockStore.swift */,
+				NC000000000000000000000019 /* AdLockTab.swift */,
+			);
+			path = AdLock;
+			sourceTree = "<group>";
+		};
+		NC000000000000000000000041 /* Location */ = {
+			isa = PBXGroup;
+			children = (
+				NC00000000000000000000001A /* LocationTab.swift */,
+				NC00000000000000000000001B /* LocationStore.swift */,
+				NC00000000000000000000001C /* GPXRoute.swift */,
+				NC00000000000000000000001D /* NMEA.swift */,
+				NC00000000000000000000001E /* IAP2Link.swift */,
+				NC00000000000000000000001F /* MFiSigner.swift */,
+				NC000000000000000000000026 /* NCVirtualTransport.m */,
+				NC000000000000000000000027 /* NCIAP2Wire.m */,
+				NC000000000000000000000031 /* NCVirtualTransport.h */,
+				NC000000000000000000000032 /* NCIAP2Wire.h */,
+				NC000000000000000000000042 /* MFi */,
+			);
+			path = Location;
+			sourceTree = "<group>";
+		};
+		NC000000000000000000000042 /* MFi */ = {
+			isa = PBXGroup;
+			children = (
+				NC000000000000000000000029 /* certificate.p7b */,
+				NC00000000000000000000002A /* identity.pk8 */,
+			);
+			path = MFi;
+			sourceTree = "<group>";
+		};
+		NC00000000000000000000003A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				NC000000000000000000000036 /* NightCatKit.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		NC000000000000000000000043 /* NightCatKit */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = NC000000000000000000000044 /* Build configuration list for PBXNativeTarget "NightCatKit" */;
+			buildPhases = (
+				NC000000000000000000000045 /* Sources */,
+				NC000000000000000000000037 /* Frameworks */,
+				NC000000000000000000000046 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = NightCatKit;
+			productName = NightCatKit;
+			productReference = NC000000000000000000000036 /* NightCatKit.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		NC000000000000000000000047 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				compatibilityVersion = "Xcode 14.0";
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					NC000000000000000000000043 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = NC000000000000000000000048 /* Build configuration list for PBXProject "NightCatKit" */;
+			developmentRegion = zh_CN;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				zh_CN,
+				Base,
+			);
+			mainGroup = NC000000000000000000000038 /* = main group */;
+			productRefGroup = NC00000000000000000000003A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				NC000000000000000000000043 /* NightCatKit */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		NC000000000000000000000046 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				NC000000000000000000000028B /* Assets.xcassets in Resources */,
+				NC000000000000000000000029B /* certificate.p7b in Resources */,
+				NC00000000000000000000002AB /* identity.pk8 in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		NC000000000000000000000045 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				NC000000000000000000000002B /* NightCatKitApp.swift in Sources */,
+				NC000000000000000000000003B /* RootView.swift in Sources */,
+				NC000000000000000000000004B /* LogStore.swift in Sources */,
+				NC000000000000000000000005B /* SignalTab.swift in Sources */,
+				NC000000000000000000000006B /* SecondStore.swift in Sources */,
+				NC000000000000000000000007B /* StatusBarArchive.swift in Sources */,
+				NC000000000000000000000008B /* BinaryPlist.swift in Sources */,
+				NC000000000000000000000009B /* NeoSpringView.swift in Sources */,
+				NC00000000000000000000000AB /* SoundTab.swift in Sources */,
+				NC00000000000000000000000BB /* SoundTarget.swift in Sources */,
+				NC00000000000000000000000CB /* SoundViews.swift in Sources */,
+				NC00000000000000000000000DB /* AppSoundFiles.swift in Sources */,
+				NC00000000000000000000000EB /* AppSoundCodec.swift in Sources */,
+				NC00000000000000000000000FB /* AppSoundStore.swift in Sources */,
+				NC000000000000000000000010B /* ContainerOriginals.swift in Sources */,
+				NC000000000000000000000011B /* FilePicker.swift in Sources */,
+				NC000000000000000000000012B /* Localization.swift in Sources */,
+				NC000000000000000000000013B /* Support.swift in Sources */,
+				NC000000000000000000000014B /* FiveGTab.swift in Sources */,
+				NC000000000000000000000015B /* CarrierStore.swift in Sources */,
+				NC000000000000000000000016B /* OverlayKeys.swift in Sources */,
+				NC000000000000000000000017B /* AdRules.swift in Sources */,
+				NC000000000000000000000018B /* AdLockStore.swift in Sources */,
+				NC000000000000000000000019B /* AdLockTab.swift in Sources */,
+				NC00000000000000000000001AB /* LocationTab.swift in Sources */,
+				NC00000000000000000000001BB /* LocationStore.swift in Sources */,
+				NC00000000000000000000001CB /* GPXRoute.swift in Sources */,
+				NC00000000000000000000001DB /* NMEA.swift in Sources */,
+				NC00000000000000000000001EB /* IAP2Link.swift in Sources */,
+				NC00000000000000000000001FB /* MFiSigner.swift in Sources */,
+				NC000000000000000000000020B /* worse_query.m in Sources */,
+				NC000000000000000000000021B /* GXEntitlementsReader.m in Sources */,
+				NC000000000000000000000022B /* GXCacheDirectory.m in Sources */,
+				NC000000000000000000000023B /* GXCustomizationAccess.m in Sources */,
+				NC000000000000000000000024B /* GXLaunchServicesDatabase.m in Sources */,
+				NC000000000000000000000025B /* GXLaunchServicesParser.m in Sources */,
+				NC000000000000000000000026B /* NCVirtualTransport.m in Sources */,
+				NC000000000000000000000027B /* NCIAP2Wire.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		NC000000000000000000000049 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = ("DEBUG=1", "$(inherited)");
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		NC00000000000000000000004A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		NC00000000000000000000004B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = NightCatKit/NightCatKit.entitlements;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NightCatKit/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "夜猫工具箱";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nightcat.kit;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = NightCatKit/Bridge.h;
+			};
+			name = Debug;
+		};
+		NC00000000000000000000004C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = NightCatKit/NightCatKit.entitlements;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NightCatKit/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "夜猫工具箱";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nightcat.kit;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = NightCatKit/Bridge.h;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		NC000000000000000000000048 /* Build configuration list for PBXProject "NightCatKit" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				NC000000000000000000000049 /* Debug */,
+				NC00000000000000000000004A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		NC000000000000000000000044 /* Build configuration list for PBXNativeTarget "NightCatKit" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				NC00000000000000000000004B /* Debug */,
+				NC00000000000000000000004C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+	};
+	rootObject = NC000000000000000000000047 /* Project object */;
+}

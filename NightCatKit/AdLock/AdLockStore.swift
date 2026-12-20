@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+//  AdLockStore.swift
+//  开屏广告缓存精准锁死（机制逆向自 Erosion，GPL-3.0）：
+//  扫描 App 数据容器 / AppGroup 容器 → 按特征表命中广告目录与配置 →
+//  清空 + 只读锁死（目录 0555 / 文件 0444）+ 防重建哨兵文件 →
+//  广告 SDK 冷启动时既无缓存可读、也无法重新写入，开屏广告即被跳过。
+//
+//  与 Erosion 的差异：哨兵文件名 .nightcat_adlock；白名单按 bundleID；
+//  已知锁死会闪退的目标默认「只清空不锁」。
+
+import Foundation
+import Darwin
+
+struct AdHit: Identifiable {
+    let id: String                     // containerID|relPath
+    let label: String
+    let containerKind: String          // "App" / "AppGroup"
+    let containerID: String            // bundleID 或 group ID
+    let containerName: String
+    let containerPath: String
+    let relativePath: String
+    let rule: AdRule
+    var exists: Bool = false
+    var locked: Bool = false
+    var mode: String = "-"
+    var sizeBytes: Int64 = 0
+    var error: String?
+}
+
+@MainActor
+final class AdLockStore: ObservableObject {
+    static let shared = AdLockStore()
+
+    private static let whitelistKey = "nightcat.adBlocker.whitelistBundles.v1"
+    private static let lockedKey = "nightcat.adBlocker.lockedTargets.v1"
+    private static let riskyUnlockKey = "nightcat.adBlocker.lockRisky.v1"
+
+    @Published private(set) var hits: [AdHit] = []
+    @Published private(set) var busy = false
+    @Published private(set) var escapeUsable = false
+    @Published private(set) var scannedContainers = 0
+    @Published private(set) var lastScanError: String?
+    @Published var lockRiskyTargets = UserDefaults.standard.bool(forKey: Self.riskyUnlockKey) {
+        didSet { UserDefaults.standard.set(lockRiskyTargets, forKey: Self.riskyUnlockKey) }
+    }
+
+    private let log: LogStore
+
+    init(log: LogStore = .shared) {
+        self.log = log
+    }
+
+    // MARK: - 白名单 / 锁定记录
+
+    var whitelistedBundles: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: Self.whitelistKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: Self.whitelistKey) }
+    }
+
+    private var lockedTargets: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: Self.lockedKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: Self.lockedKey) }
+    }
+
+    // MARK: - 扫描
+
+    func scan() {
+        guard !busy else { return }
+        busy = true
+        lastScanError = nil
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            var hits: [AdHit] = []
+            var containers = 0
+            var usable = false
+            var scanError: String?
+
+            do {
+                let database = GXLaunchServicesDatabase.applications(true) as? [String: [AnyHashable: Any]] ?? [:]
+                for (bundleID, record) in database {
+                    let name = (record["name"] as? String) ?? bundleID
+                    if let container = record["container"] as? String {
+                        containers += 1
+                        self.scanContainer(path: container, kind: "App", id: bundleID, name: name,
+                                           into: &hits, usable: &usable)
+                    }
+                    if let groups = record["groups"] as? [String: String] {
+                        for (groupID, path) in groups {
+                            containers += 1
+                            self.scanContainer(path: path, kind: "AppGroup", id: groupID,
+                                               name: "\(name) · \(groupID.suffix(12))",
+                                               into: &hits, usable: &usable)
+                        }
+                    }
+                }
+            } catch {
+                scanError = error.localizedDescription
+            }
+
+            DispatchQueue.main.async {
+                self.hits = hits.sorted { ($0.containerName, $0.relativePath) < ($1.containerName, $1.relativePath) }
+                self.scannedContainers = containers
+                self.escapeUsable = usable
+                self.busy = false
+                self.log.append("[adlock] 扫描完成：\(containers) 个容器，命中 \(hits.count) 项")
+                if let scanError { self.lastScanError = scanError }
+            }
+        }
+    }
+
+    private func scanContainer(path: String, kind: String, id: String, name: String,
+                               into hits: inout [AdHit], usable: inout Bool) {
+        let lease = GXCustomizationAccess.acquirePath(path)
+        guard lease >= 0 else {
+            log.append("[adlock] 跳过容器（无权限）：\(name)")
+            return
+        }
+        defer { worse_query_release(lease) }
+        usable = true
+
+        for rule in AdRules.all {
+            let full = path + "/" + rule.relativePath
+            var st = stat()
+            guard lstat(full, &st) == 0 else { continue }
+            var hit = self.makeHit(rule: rule, containerKind: kind, containerID: id,
+                                   containerName: name, containerPath: path)
+            self.fill(&hit, at: full, st: st)
+            hits.append(hit)
+        }
+
+        // 通用配置文件特征（Library/Caches 与 Documents 下）
+        for base in ["Library/Caches", "Documents"] {
+            for (configName, format) in AdRules.genericConfigNames {
+                let full = path + "/" + base + "/" + configName
+                var st = stat()
+                guard lstat(full, &st) == 0 else { continue }
+                let rule = AdRule(id: "generic-\(configName)", label: "通用开屏配置 (\(configName))",
+                                  relativePath: base + "/" + configName, kind: format, risky: false)
+                var hit = self.makeHit(rule: rule, containerKind: kind, containerID: id,
+                                       containerName: name, containerPath: path)
+                self.fill(&hit, at: full, st: st)
+                hits.append(hit)
+            }
+        }
+    }
+
+    private func makeHit(rule: AdRule, containerKind: String, containerID: String,
+                         containerName: String, containerPath: String) -> AdHit {
+        AdHit(id: "\(containerID)|\(rule.relativePath)", label: rule.label,
+              containerKind: containerKind, containerID: containerID, containerName: containerName,
+              containerPath: containerPath, relativePath: rule.relativePath, rule: rule)
+    }
+
+    private func fill(_ hit: inout AdHit, at path: String, st: stat) {
+        hit.exists = true
+        hit.mode = Self.modeText(st.st_mode)
+        let locked = (st.st_mode & 0o777) == (hit.rule.isConfig ? 0o444 : 0o555)
+        hit.locked = locked
+        if (st.st_mode & S_IFMT) == S_IFREG {
+            hit.sizeBytes = Int64(st.st_size)
+        } else {
+            hit.sizeBytes = Self.directorySize(path)
+        }
+    }
+
+    // MARK: - 锁死 / 恢复
+
+    func lock(_ hit: AdHit) {
+        run { self.perform(hit, lock: true) }
+    }
+
+    /// 仅清空内容，不锁权限、不写哨兵（高风险目标的默认动作）。
+    func clear(_ hit: AdHit) {
+        run { self.perform(hit, lock: false, clearOnly: true) }
+    }
+
+    func restore(_ hit: AdHit) {
+        run { self.perform(hit, lock: false) }
+    }
+
+    /// Lock All：锁死全部命中（白名单 bundleID 跳过；闪退风险目标按开关）。
+    func lockAll() {
+        run {
+            let whitelist = self.whitelistedBundles
+            var done = 0, skipped = 0
+            for hit in self.hits where hit.exists {
+                if whitelist.contains(hit.containerID) { skipped += 1; continue }
+                if hit.rule.risky && !self.lockRiskyTargets { skipped += 1; continue }
+                self.perform(hit, lock: true)
+                done += 1
+            }
+            self.log.append("[adlock] 全部锁死完成：锁定 \(done) 项，跳过 \(skipped) 项（白名单/风险目标）")
+        }
+    }
+
+    func restoreAll() {
+        run {
+            let targets = self.lockedTargets
+            var done = 0
+            for hit in self.hits where targets.contains(hit.id) {
+                self.perform(hit, lock: false)
+                done += 1
+            }
+            self.log.append("[adlock] 已恢复 \(done) 项读写权限")
+        }
+    }
+
+    private func run(_ body: @escaping () -> Void) {
+        guard !busy else { return }
+        busy = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            body()
+            DispatchQueue.main.async { self?.busy = false; self?.refreshStates() }
+        }
+    }
+
+    private func perform(_ hit: AdHit, lock: Bool, clearOnly: Bool = false) {
+        let lease = GXCustomizationAccess.acquirePath(hit.containerPath)
+        guard lease >= 0 else {
+            log.append("[adlock] \(hit.label)：容器无权限")
+            return
+        }
+        defer { worse_query_release(lease) }
+        let full = hit.containerPath + "/" + hit.relativePath
+        do {
+            if clearOnly {
+                guard !hit.rule.isConfig else { return }
+                try Self.wipeDirectory(full, depth: 0)
+                log.append("[adlock] 已清空（未锁）\(hit.containerName) → \(hit.relativePath)")
+            } else if lock {
+                if hit.rule.isConfig {
+                    try Self.lockConfigFile(full)
+                } else {
+                    try Self.lockDirectory(full)
+                }
+                var targets = self.lockedTargets
+                targets.insert(hit.id)
+                self.lockedTargets = targets
+                log.append("[adlock] 已锁死 \(hit.containerName) → \(hit.relativePath)")
+            } else {
+                if !hit.rule.isConfig { Self.removeSentinel(full) }
+                try Self.unlockPath(full, isDir: !hit.rule.isConfig)
+                var targets = self.lockedTargets
+                targets.remove(hit.id)
+                self.lockedTargets = targets
+                log.append("[adlock] 已恢复 \(hit.containerName) → \(hit.relativePath)")
+            }
+        } catch {
+            log.append("[adlock] 失败 \(hit.label)：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - POSIX 原语
+
+    private static func lockDirectory(_ path: String) throws {
+        // 1. 清空目录内容（递归，深度有限）
+        try wipeDirectory(path, depth: 0)
+        // 2. 写防重建哨兵
+        let sentinel = path + "/" + AdRules.sentinelName
+        let fd = open(sentinel, O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0o444)
+        guard fd >= 0 else { throw Self.io("open sentinel") }
+        let text = "splash ad cache locked by NightCatKit"
+        _ = text.utf8.withUnsafeBytes { raw in
+            write(fd, raw.baseAddress, raw.count)
+        }
+        close(fd)
+        // 3. 锁文件 + 锁目录
+        chmod(sentinel, 0o444)
+        guard chmod(path, 0o555) == 0 else { throw Self.io("chmod 0555") }
+        // 4. 权限回读校验
+        var st = stat()
+        guard lstat(path, &st) == 0, (st.st_mode & 0o777) == 0o555 else {
+            throw AdLockError.modeMismatch
+        }
+    }
+
+    private static func lockConfigFile(_ path: String) throws {
+        let fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC)
+        guard fd >= 0 else { throw Self.io("truncate") }
+        close(fd)
+        guard chmod(path, 0o444) == 0 else { throw Self.io("chmod 0444") }
+        var st = stat()
+        guard lstat(path, &st) == 0, (st.st_mode & 0o777) == 0o444, st.st_size == 0 else {
+            throw AdLockError.modeMismatch
+        }
+    }
+
+    private static func wipeDirectory(_ path: String, depth: Int) throws {
+        guard depth < 6 else { return }
+        guard let dh = opendir(path) else { throw Self.io("opendir") }
+        defer { closedir(dh) }
+        while let entry = readdir(dh) {
+            let name = withUnsafeBytes(of: entry.pointee.d_name) {
+                String(cString: $0.bindMemory(to: CChar.self).baseAddress!)
+            }
+            if name == "." || name == ".." || name == AdRules.sentinelName { continue }
+            let full = path + "/" + name
+            var st = stat()
+            if lstat(full, &st) != 0 { continue }
+            if (st.st_mode & S_IFMT) == S_IFDIR {
+                // 目录先解锁再清
+                chmod(full, 0o755)
+                try wipeDirectory(full, depth: depth + 1)
+                rmdir(full)
+            } else {
+                chmod(full, 0o644)
+                unlink(full)
+            }
+        }
+    }
+
+    private static func removeSentinel(_ dir: String) {
+        var st = stat()
+        guard lstat(dir, &st) == 0 else { return }
+        chmod(dir, 0o755)
+        unlink(dir + "/" + AdRules.sentinelName)
+    }
+
+    private static func unlockPath(_ path: String, isDir: Bool) throws {
+        guard chmod(path, isDir ? 0o755 : 0o644) == 0 else { throw Self.io("chmod restore") }
+        var st = stat()
+        guard lstat(path, &st) == 0 else { throw Self.io("lstat after restore") }
+    }
+
+    private static func directorySize(_ path: String) -> Int64 {
+        var total: Int64 = 0
+        guard let dh = opendir(path) else { return 0 }
+        defer { closedir(dh) }
+        while let entry = readdir(dh) {
+            let name = withUnsafeBytes(of: entry.pointee.d_name) {
+                String(cString: $0.bindMemory(to: CChar.self).baseAddress!)
+            }
+            if name == "." || name == ".." { continue }
+            var st = stat()
+            if lstat(path + "/" + name, &st) == 0 {
+                if (st.st_mode & S_IFMT) == S_IFDIR {
+                    total += directorySize(path + "/" + name)
+                } else {
+                    total += Int64(st.st_size)
+                }
+            }
+        }
+        return total
+    }
+
+    private static func modeText(_ mode: mode_t) -> String {
+        let perms = mode & 0o777
+        let kind: String
+        switch mode & S_IFMT {
+        case S_IFDIR: kind = "d"
+        case S_IFREG: kind = "-"
+        case S_IFLNK: kind = "l"
+        default: kind = "?"
+        }
+        return kind + String(perms, radix: 8)
+    }
+
+    private static func io(_ what: String) -> AdLockError {
+        .io("\(what): \(String(cString: strerror(errno)))")
+    }
+
+    private func refreshStates() {
+        var updated = hits
+        for i in updated.indices {
+            guard updated[i].exists else { continue }
+            let lease = GXCustomizationAccess.acquirePath(updated[i].containerPath)
+            guard lease >= 0 else { continue }
+            defer { worse_query_release(lease) }
+            var st = stat()
+            let full = updated[i].containerPath + "/" + updated[i].relativePath
+            if lstat(full, &st) == 0 {
+                fill(&updated[i], at: full, st: st)
+            } else {
+                updated[i].exists = false
+            }
+        }
+        hits = updated
+    }
+}
+
+enum AdLockError: LocalizedError {
+    case modeMismatch
+    case io(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .modeMismatch: return "权限回读校验不一致"
+        case .io(let what): return what
+        }
+    }
+}

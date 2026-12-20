@@ -1,0 +1,55 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ipa-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Print Xcode version
+        run: xcodebuild -version
+
+      - name: Build IPA
+        id: build
+        run: |
+          chmod +x scripts/build-ipa.sh
+          scripts/build-ipa.sh build/ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NightCatKit-${{ steps.build.outputs.version }}
+          path: ${{ steps.build.outputs.ipa }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish release assets
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IPA: ${{ steps.build.outputs.ipa }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "NightCatKit $TAG" \
+              --notes "夜猫工具箱：隐藏副卡 / 微信提示音 / QPE 5G / 开屏广告锁死 / 虚拟定位（iOS 27+）。IPA 为 ad-hoc 签名并内嵌 App Group entitlements，请用 SideStore / AltStore / Feather 重签安装。"
+          fi
+          gh release upload "$TAG" "$IPA" --clobber

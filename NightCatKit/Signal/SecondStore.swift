@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+//  SecondStore.swift
+//  All file operations for hiding / restoring the secondary cellular
+//  status-bar item on iOS 27+.
+//
+//  Access chain (built on GestaltX's worse_query integration, GPL-3.0):
+//  1. Resolve usable App Groups from the *actual signed* entitlements
+//     (GXEntitlementsReader), falling back to the hard-coded group.
+//  2. For each group, worse_query() swaps the group's Library/Caches for a
+//     symlink to /private/var/mobile/Library/SpringBoard, asks containermanagerd
+//     for a sandbox extension token, and consumes it. Once consumed the
+//     extension is process-wide: plain POSIX open/read/write then reach the
+//     SpringBoard directory.
+//  3. Backup the original archive (if any) into
+//     SpringBoard/.hidesecond/ (in-place backup survives app uninstall),
+//     write or remove StatusBarOverrides.archive, release the extension.
+//
+//  SpringBoard reads the archive only in its launch sequence, so a respring
+//  (NeoSpring) or reboot is required after every write.
+//
+
+import Foundation
+import Combine
+
+enum SecondError: LocalizedError {
+    case osUnsupported
+    case noAppGroup
+    case escape(Int32, String)
+    case io(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .osUnsupported:
+            return "需要 iOS 27 或更高版本（iOS 26 及以下使用另一套 statusBarOverrides 机制，本 App 不支持）。"
+        case .noAppGroup:
+            return "签名中没有任何可用的 App Group。请用 SideStore / AltStore / Feather 等保留 App Group entitlement 的工具签名安装。"
+        case .escape(let code, let detail):
+            return "沙盒逃逸失败（worse_query 返回 \(code)）：\(detail)"
+        case .io(let s):
+            return "文件读写失败：\(s)"
+        }
+    }
+}
+
+struct SecondStatus: Equatable {
+    var osSupported = false
+    var escapeUsable = false
+    var archiveExists = false
+    var secondary = StatusBarArchive.SecondaryState()
+    var hasBackup = false
+    var backupDate: Date?
+    var appliedDate: Date?
+    var groups: [String] = []
+}
+
+final class SecondStore: ObservableObject {
+    static let shared = SecondStore()
+
+    static let appGroup = "group.com.nightcat.kit"
+    private static let springBoardDir = StatusBarArchive.dir
+
+    @Published private(set) var status = SecondStatus()
+    @Published private(set) var busy = false
+
+    private let fm = FileManager.default
+    private let log: LogStore
+    private let groupLock = NSLock()
+
+    init(log: LogStore = .shared) {
+        self.log = log
+    }
+
+    // MARK: - Escape
+
+    /// Consumes a sandbox extension covering the SpringBoard directory.
+    /// Returns the handle; caller must worse_query_release() it when done.
+    private func acquireSpringBoardAccess() throws -> (handle: Int64, group: String) {
+        let candidates = Self.candidateGroups()
+        guard !candidates.isEmpty else { throw SecondError.noAppGroup }
+        log.append("[escape] 可用 App Group：\(candidates.joined(separator: ", "))")
+
+        var lastCode: Int32 = -1
+        var lastDetail = ""
+        for group in candidates {
+            // (path, group, alt_flags, create_dir) — create_dir=true skips the
+            // unprivileged preflight stat, which a sandboxed app cannot do on
+            // /var/mobile/Library/SpringBoard.
+            var handle = worse_query(Self.springBoardDir as NSString, group as NSString, false, true)
+            if handle < 0 {
+                // iOS 26.x needs different flags; try the alternate set once.
+                handle = worse_query(Self.springBoardDir as NSString, group as NSString, true, true)
+            }
+            if handle >= 0 {
+                log.append("[escape] 成功：group=\(group) handle=\(handle)")
+                return (handle, group)
+            }
+            lastCode = handle
+            lastDetail = "group=\(group)"
+            log.append("[escape] group=\(group) 失败，返回 \(handle)")
+        }
+        throw SecondError.escape(lastCode, lastDetail)
+    }
+
+    static func candidateGroups() -> [String] {
+        var groups = GXEntitlementsReader.usableAppGroups()
+        if !groups.contains(appGroup) { groups.append(appGroup) }
+        // Deduplicate, keep signature-provided groups first.
+        var seen = Set<String>()
+        return groups.filter { seen.insert($0).inserted }
+    }
+
+    // MARK: - POSIX helpers (valid while a consumed extension is process-wide)
+
+    private func readFile(_ path: String) -> Data? {
+        let fd = open(path, O_RDONLY)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var out = Data()
+        var buf = [UInt8](repeating: 0, count: 16384)
+        while true {
+            let n = read(fd, &buf, buf.count)
+            if n > 0 { out.append(contentsOf: buf[0..<n]) } else { break }
+        }
+        return out
+    }
+
+    private func writeFile(_ path: String, _ data: Data, create: Bool) throws {
+        let flags: Int32 = create ? (O_CREAT | O_WRONLY | O_TRUNC) : (O_WRONLY | O_TRUNC)
+        let fd = open(path, flags, 0o644)
+        guard fd >= 0 else {
+            throw SecondError.io("open \(path): " + String(cString: strerror(errno)))
+        }
+        defer { close(fd) }
+        try data.withUnsafeBytes { raw in
+            var remaining = raw.count
+            var base = raw.baseAddress
+            while remaining > 0 {
+                let n = write(fd, base, remaining)
+                guard n > 0 else {
+                    throw SecondError.io("write \(path): " + String(cString: strerror(errno)))
+                }
+                remaining -= n
+                base = base?.advanced(by: n)
+            }
+        }
+        fsync(fd)
+    }
+
+    private func modificationDate(_ path: String) -> Date? {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return nil }
+        return Date(timeIntervalSince1970:
+            TimeInterval(st.st_mtimespec.tv_sec) + TimeInterval(st.st_mtimespec.tv_nsec) / 1_000_000_000)
+    }
+
+    private func ensureBackupDir() throws {
+        if mkdir(StatusBarArchive.backupDir, 0o755) != 0 && errno != EEXIST {
+            throw SecondError.io("mkdir .hidesecond: " + String(cString: strerror(errno)))
+        }
+    }
+
+    // MARK: - State file
+
+    struct StateFile: Codable {
+        var action: String
+        var date: Date
+    }
+
+    private func writeState(_ state: StateFile) {
+        if let data = try? JSONEncoder().encode(state) {
+            try? writeFile(StatusBarArchive.statePath, data, create: true)
+        }
+    }
+
+    private func readState() -> StateFile? {
+        guard let data = readFile(StatusBarArchive.statePath) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(StateFile.self, from: data)
+    }
+
+    // MARK: - Operations
+
+    func refresh() {
+        guard !busy else { return }
+        var st = SecondStatus()
+        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        st.osSupported = major >= 27
+        st.groups = Self.candidateGroups()
+
+        // Escape probe is only meaningful on device; on the simulator skip it.
+        #if !targetEnvironment(simulator)
+        if st.osSupported, let (handle, _) = try? acquireSpringBoardAccess() {
+            worse_query_release(handle)
+            st.escapeUsable = true
+        }
+        #endif
+
+        // Reading needs the extension too (sandboxed app cannot stat the dir).
+        if st.escapeUsable {
+            if let (handle, _) = try? acquireSpringBoardAccess() {
+                defer { worse_query_release(handle) }
+                if let data = readFile(StatusBarArchive.path) {
+                    st.archiveExists = true
+                    st.secondary = StatusBarArchive.secondaryState(from: data) ?? .init()
+                }
+                var backupSt = stat()
+                if lstat(StatusBarArchive.backupPath, &backupSt) == 0 {
+                    st.hasBackup = true
+                    st.backupDate = modificationDate(StatusBarArchive.backupPath)
+                }
+                st.appliedDate = readState()?.date
+            }
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.status = st
+        }
+    }
+
+    /// Writes the hide profile. Replaces the whole archive — any previous
+    /// overrides (from Facet / Nugget / other tools) are backed up first.
+    func hide() throws {
+        try run("hide") {
+            try ensureBackupDir()
+            // Back up the original archive once (do not overwrite an existing
+            // backup with an already-modified archive).
+            if !fm.fileExists(atPath: StatusBarArchive.backupPath),
+               let original = readFile(StatusBarArchive.path) {
+                try writeFile(StatusBarArchive.backupPath, original, create: true)
+                log.append("[backup] 原档案已备份到 .hidesecond/StatusBarOverrides.archive.orig")
+            }
+            try writeFile(StatusBarArchive.path, StatusBarArchive.hideSecondaryData(), create: true)
+            writeState(StateFile(action: "hide", date: Date()))
+            log.append("[write] 副卡隐藏档案已写入 StatusBarOverrides.archive（整份替换）")
+        }
+    }
+
+    /// Restores the original state: writes back the in-place backup, or
+    /// removes the archive when there never was one.
+    func restore() throws {
+        try run("restore") {
+            if fm.fileExists(atPath: StatusBarArchive.backupPath),
+               let original = readFile(StatusBarArchive.backupPath) {
+                try writeFile(StatusBarArchive.path, original, create: true)
+                log.append("[restore] 已从备份还原原档案")
+            } else {
+                if unlink(StatusBarArchive.path) != 0 && errno != ENOENT {
+                    throw SecondError.io("unlink: " + String(cString: strerror(errno)))
+                }
+                log.append("[restore] 无备份（此前没有覆盖档案），已直接删除隐藏档案")
+            }
+            writeState(StateFile(action: "restore", date: Date()))
+        }
+    }
+
+    private func run(_ action: String, _ body: () throws -> Void) throws {
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 else {
+            throw SecondError.osUnsupported
+        }
+        DispatchQueue.main.async { self.busy = true }
+        defer { DispatchQueue.main.async { self.busy = false } }
+        let (handle, _) = try acquireSpringBoardAccess()
+        defer { worse_query_release(handle) }
+        do {
+            try body()
+        } catch {
+            log.append("[err] \(action): \(error.localizedDescription)")
+            throw error
+        }
+        log.append("[done] \(action) 完成，注销后生效")
+    }
+}

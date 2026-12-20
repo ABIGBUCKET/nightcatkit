@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+//  MFiSigner.swift
+//  MFi 配件认证签名器（机制逆向自 Reloc 的 RLMFiSigner + RLASN1DER）。
+//
+//  职责：
+//  1. 解析 MFi/certificate.p7b（PKCS#7 SignedData DER）→ 取出配件证书链 leaf
+//  2. 解析 MFi/identity.pk8（PKCS#8 ECPrivateKey）→ 构造 SecKey 私钥
+//  3. 对 iPhone 发来的认证挑战（16 字节随机数）做 ECDSA-P256/SHA256 签名
+//
+//  DER 解析为手写最小实现（与 Reloc 的 RLASN1DER 同思路），
+//  只依赖 Foundation + Security；签名走 SecKey（.ecdsaSignatureMessageX962SHA256）。
+
+import Foundation
+import Security
+
+enum MFiSignerError: LocalizedError {
+    case missingResource(String)
+    case truncated(String)
+    case unsupported(String)
+    case keychain(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingResource(let name): return "MFi 资源缺失：\(name)"
+        case .truncated(let where_): return "ASN.1 解析截断：\(where_)"
+        case .unsupported(let what): return "不支持的格式：\(what)"
+        case .keychain(let what): return "SecKey 构造失败：\(what)"
+        }
+    }
+}
+
+// MARK: - 最小 DER 读取器
+
+struct DERReader {
+    let data: Data
+    var offset: Int
+
+    init(_ data: Data) {
+        self.data = data
+        self.offset = 0
+    }
+
+    mutating func readByte() throws -> UInt8 {
+        guard offset < data.count else { throw MFiSignerError.truncated("byte") }
+        defer { offset += 1 }
+        return data[data.startIndex + offset]
+    }
+
+    mutating func readData(_ count: Int) throws -> Data {
+        guard count >= 0, offset + count <= data.count else { throw MFiSignerError.truncated("content \(count)B") }
+        defer { offset += count }
+        return data.subdata(in: (data.startIndex + offset)..<(data.startIndex + offset + count))
+    }
+
+    mutating func readLength() throws -> Int {
+        let first = try readByte()
+        if first < 0x80 { return Int(first) }
+        let count = Int(first & 0x7F)
+        guard count > 0, count <= 4 else { throw MFiSignerError.unsupported("DER length \(count) bytes") }
+        var length = 0
+        for _ in 0..<count { length = (length << 8) | Int(try readByte()) }
+        return length
+    }
+
+    /// 读一个 TLV 的内容；读取器停在下一个元素。
+    mutating func readElement() throws -> Data {
+        _ = try readByte()              // tag
+        let length = try readLength()
+        return try readData(length)
+    }
+
+    mutating func expectTag(_ tag: UInt8, _ where_: String) throws {
+        let got = try readByte()
+        guard got == tag else { throw MFiSignerError.unsupported("\(where_): tag 0x\(String(got, radix: 16))") }
+    }
+
+    var isAtEnd: Bool { offset >= data.count }
+}
+
+// MARK: - 签名器
+
+final class MFiSigner {
+    /// 发给 iPhone 的 leaf 证书 DER（原样字节）
+    private(set) var certificateData: Data = Data()
+    private var privateKey: SecKey?
+
+    /// 从 App bundle 加载并解析证书与私钥。
+    func loadCredentials() throws {
+        guard let p7bURL = Bundle.main.url(forResource: "certificate", withExtension: "p7b"),
+              let p7b = try? Data(contentsOf: p7bURL) else {
+            throw MFiSignerError.missingResource("certificate.p7b")
+        }
+        guard let pk8URL = Bundle.main.url(forResource: "identity", withExtension: "pk8"),
+              let pk8 = try? Data(contentsOf: pk8URL) else {
+            throw MFiSignerError.missingResource("identity.pk8")
+        }
+        certificateData = try Self.leafCertificate(fromPKCS7: p7b)
+        privateKey = try Self.privateKey(fromPKCS8: pk8)
+        LogStore.shared.append("[mfi] leaf 证书 \(certificateData.count)B，私钥就绪")
+    }
+
+    var isReady: Bool { privateKey != nil && !certificateData.isEmpty }
+
+    /// 认证挑战签名：ECDSA P-256，消息 SHA-256，DER（X9.62）输出。
+    func signChallenge(_ challenge: Data) throws -> Data {
+        guard let key = privateKey else { throw MFiSignerError.keychain("private key not loaded") }
+        var error: Unmanaged<CFError>?
+        guard let sig = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256,
+                                              challenge as CFData, &error) else {
+            throw MFiSignerError.keychain(error?.takeRetainedValue().localizedDescription ?? "unknown")
+        }
+        return sig as Data
+    }
+
+    // MARK: PKCS#7 → leaf 证书
+
+    /// ContentInfo SEQ { contentType OID, content [0] EXPLICIT { SignedData SEQ {
+    ///   version, digestAlgorithms SET, encapContentInfo, certs [0] { Certificate+ } ... } } }
+    static func leafCertificate(fromPKCS7 der: Data) throws -> Data {
+        var top = DERReader(der)
+        var contentInfo = try top.readElement()
+        var ci = DERReader(contentInfo)
+        _ = try ci.readElement()                       // contentType OID
+        try ci.expectTag(0xA0, "PKCS#7 content [0]")
+        var signedData = try DERReader(try ci.readLength() |> { ci.readData($0) }).readElement()
+
+        var sd = DERReader(signedData)
+        _ = try sd.readElement()                       // version INTEGER
+        _ = try sd.readElement()                       // digestAlgorithms SET
+        _ = try sd.readElement()                       // encapContentInfo SEQ
+        try sd.expectTag(0xA0, "PKCS#7 certificates [0]")
+        var certs = DERReader(try sd.readLength() |> { sd.readData($0) })
+        return try certs.readElement()                 // leaf Certificate SEQ
+    }
+
+    // MARK: PKCS#8 → SecKey 私钥
+
+    static func privateKey(fromPKCS8 der: Data) throws -> SecKey {
+        var top = DERReader(der)
+        var privateKeyInfo = try top.readElement()
+        var p8 = DERReader(privateKeyInfo)
+        _ = try p8.readElement()                       // version INTEGER
+        _ = try p8.readElement()                       // AlgorithmIdentifier SEQ
+        try p8.expectTag(0x04, "PKCS#8 privateKey OCTET STRING")
+        var ec = DERReader(try p8.readLength() |> { p8.readData($0) })
+        var ecSeq = try ec.readElement()
+
+        var s = DERReader(ecSeq)
+        _ = try s.readElement()                        // version INTEGER
+        try s.expectTag(0x04, "EC privateKey OCTET STRING")
+        let scalar = try s.readData(try s.readLength())
+        guard scalar.count == 32 else { throw MFiSignerError.unsupported("EC scalar \(scalar.count)B") }
+
+        // [1] EXPLICIT publicKey：BIT STRING { 00, 04||X||Y }
+        var publicKey = Data()
+        if !s.isAtEnd {
+            try s.expectTag(0xA1, "EC publicKey [1]")
+            var bit = DERReader(try s.readLength() |> { s.readData($0) })
+            try bit.expectTag(0x03, "EC publicKey BIT STRING")
+            var point = try bit.readLength() |> { bit.readData($0) }
+            if let first = point.first, first == 0 { point = point.dropFirst() }
+            publicKey = point
+        }
+        guard publicKey.count == 65, publicKey.first == 0x04 else {
+            throw MFiSignerError.unsupported("EC public key \(publicKey.count)B")
+        }
+        // SEC1 uncompressed private key: 04 || scalar(32) || X(32) || Y(32)
+        let sec1 = Data([0x04]) + scalar + publicKey.dropFirst()
+        var error: Unmanaged<CFError>?
+        guard let key = SecKeyCreateWithData(sec1 as CFData,
+                                             [kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
+                                              kSecAttrKeyClass: kSecAttrKeyClassPrivate] as CFDictionary,
+                                             &error) else {
+            throw MFiSignerError.keychain(error?.takeRetainedValue().localizedDescription ?? "unknown")
+        }
+        return key
+    }
+}
+
+// 链式读取小工具：length |> data
+private func |> (length: Int, read: (Int) throws -> Data) throws -> Data {
+    try read(length)
+}

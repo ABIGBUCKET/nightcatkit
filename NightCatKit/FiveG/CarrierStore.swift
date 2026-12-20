@@ -1,0 +1,473 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+//  CarrierStore.swift
+//  Carrier Bundle Overlay 特征开关的全部文件操作（iOS 27+ 无根环境）。
+//
+//  访问链（与 HideSecond 同源的 worse_query 集成，GPL-3.0）：
+//  1. GXEntitlementsReader 从实际签名里取可用 App Group。
+//  2. worse_query() 把 App Group 容器的 Library/Caches 换成指向
+//     /private/var/mobile/Library/Carrier Bundles/Overlay 的软链接，
+//     向 containermanagerd 申请沙盒扩展令牌并消费；扩展进程级生效后，
+//     直接用 POSIX open/read/write/chmod 读写 Overlay。
+//  3. 写入前把原文件备份到 Overlay/.qpe5g/（原位备份，卸载 App 不丢），
+//     一键还原。
+//
+//  机制依据：
+//  - FiveA（leixueyang/FiveA）：Overlay plist 修改 Show5GStandaloneSwitch /
+//    ShowVoNRSwitch / DataIndicatorOverrideForNRMmwave，目录锁 0555 防
+//    CommCenter 重启后重写（我们解锁恢复 0755，对齐 LockIPCC27 的行为）。
+//  - LockIPCC27 v2.11 逆向：同目录路线（_IPCCFindOverlayFile / 锁权限）。
+//
+//  注意：CommCenter 仅在开机时读取 Overlay，写入后必须重启手机生效。
+//
+
+import Foundation
+import Combine
+import CoreTelephony
+
+enum CarrierError: LocalizedError {
+    case osUnsupported
+    case noAppGroup
+    case escape(Int32, String)
+    case io(String)
+    case noOverlayDir
+    case noMatchedFiles(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .osUnsupported:
+            return "需要 iOS 27 或更高版本。"
+        case .noAppGroup:
+            return "签名中没有任何可用的 App Group。请用 SideStore / AltStore / Feather 等保留 App Group entitlement 的工具签名安装。"
+        case .escape(let code, let detail):
+            return "沙盒逃逸失败（worse_query 返回 \(code)）：\(detail)"
+        case .io(let s):
+            return "文件操作失败：\(s)"
+        case .noOverlayDir:
+            return "未找到 Carrier Bundles/Overlay 目录。请先插卡激活过运营商配置（或先用 LockIPCC27 装 QPE bundle），再使用本工具。"
+        case .noMatchedFiles(let plmn):
+            return "Overlay 中没有匹配 PLMN \(plmn) 的文件。请核对 PLMN（设置→蜂窝网络→关于本机可查 MCC+MNC）。"
+        }
+    }
+}
+
+struct OverlayFile: Identifiable, Equatable {
+    let name: String
+    let path: String
+    let size: Int
+    let matched: Bool
+    var selected: Bool
+    var state: OverlayFeatureState
+}
+
+struct CarrierStatus: Equatable {
+    var osSupported = false
+    var escapeUsable = false
+    var overlayReachable = false
+    var dirLocked = false
+    var dirMode: String = "-"
+    var backupCount = 0
+    var groups: [String] = []
+    var detectedPLMNs: [String] = []
+    var files: [OverlayFile] = []
+}
+
+final class CarrierStore: ObservableObject {
+    static let shared = CarrierStore()
+
+    static let appGroup = "group.com.nightcat.kit"
+    static let carrierBundlesDir = "/private/var/mobile/Library/Carrier Bundles"
+    static let overlayDir = carrierBundlesDir + "/Overlay"
+    static let backupDir = overlayDir + "/.qpe5g"
+
+    @Published private(set) var status = CarrierStatus()
+    @Published private(set) var busy = false
+
+    private let fm = FileManager.default
+    private let log: LogStore
+    private let groupLock = NSLock()
+
+    init(log: LogStore = .shared) {
+        self.log = log
+    }
+
+    // MARK: - Escape
+
+    /// 消费一个覆盖 Overlay 目录的沙盒扩展；用完必须 worse_query_release。
+    private func acquireOverlayAccess(createDir: Bool = false) throws -> (handle: Int64, group: String) {
+        let candidates = Self.candidateGroups()
+        guard !candidates.isEmpty else { throw CarrierError.noAppGroup }
+        log.append("[escape] 可用 App Group：\(candidates.joined(separator: ", "))")
+
+        var lastCode: Int32 = -1
+        var lastDetail = ""
+        for group in candidates {
+            var handle = worse_query(Self.overlayDir as NSString, group as NSString, false, createDir)
+            if handle < 0 {
+                handle = worse_query(Self.overlayDir as NSString, group as NSString, true, createDir)
+            }
+            if handle >= 0 {
+                log.append("[escape] 成功：group=\(group) handle=\(handle)")
+                return (handle, group)
+            }
+            lastCode = handle
+            lastDetail = "group=\(group)"
+            log.append("[escape] group=\(group) 失败，返回 \(handle)")
+        }
+        if lastCode == -255 {
+            throw CarrierError.noOverlayDir
+        }
+        throw CarrierError.escape(lastCode, lastDetail)
+    }
+
+    static func candidateGroups() -> [String] {
+        var groups = GXEntitlementsReader.usableAppGroups()
+        if !groups.contains(appGroup) { groups.append(appGroup) }
+        var seen = Set<String>()
+        return groups.filter { seen.insert($0).inserted }
+    }
+
+    // MARK: - POSIX helpers
+
+    private func readFile(_ path: String) -> Data? {
+        let fd = open(path, O_RDONLY)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var out = Data()
+        var buf = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let n = read(fd, &buf, buf.count)
+            if n > 0 { out.append(contentsOf: buf[0..<n]) } else { break }
+        }
+        return out
+    }
+
+    private func writeFile(_ path: String, _ data: Data, create: Bool) throws {
+        let flags: Int32 = create ? (O_CREAT | O_WRONLY | O_TRUNC) : (O_WRONLY | O_TRUNC)
+        let fd = open(path, flags, 0o644)
+        guard fd >= 0 else {
+            throw CarrierError.io("open \(path): " + String(cString: strerror(errno)))
+        }
+        defer { close(fd) }
+        try data.withUnsafeBytes { raw in
+            var remaining = raw.count
+            var base = raw.baseAddress
+            while remaining > 0 {
+                let n = write(fd, base, remaining)
+                guard n > 0 else {
+                    throw CarrierError.io("write \(path): " + String(cString: strerror(errno)))
+                }
+                remaining -= n
+                base = base?.advanced(by: n)
+            }
+        }
+        fsync(fd)
+    }
+
+    private func mode(_ path: String) -> mode_t? {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return nil }
+        return st.st_mode & 0o7777
+    }
+
+    private func fileSize(_ path: String) -> Int {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return 0 }
+        return Int(st.st_size)
+    }
+
+    private func listDir(_ dir: String) -> [String] {
+        guard let dh = opendir(dir) else { return [] }
+        defer { closedir(dh) }
+        var names: [String] = []
+        while let entry = readdir(dh) {
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { raw in
+                String(cString: raw.bindMemory(to: CChar.self).baseAddress!)
+            }
+            names.append(name)
+        }
+        return names.sorted()
+    }
+
+    private func ensureDir(_ path: String) throws {
+        if mkdir(path, 0o755) != 0 && errno != EEXIST {
+            throw CarrierError.io("mkdir \(path): " + String(cString: strerror(errno)))
+        }
+    }
+
+    // MARK: - PLMN 匹配（词边界：两侧不能是数字，避免 46001 误配 460011）
+
+    static func fileNameMatches(_ name: String, plmn: String) -> Bool {
+        guard !plmn.isEmpty, !name.hasPrefix(".") else { return false }
+        var searchStart = name.startIndex
+        while let r = name.range(of: plmn, range: searchStart..<name.endIndex) {
+            let beforeOK = r.lowerBound == name.startIndex
+                || !name[name.index(before: r.lowerBound)].isNumber
+            let afterIdx = r.upperBound
+            let afterOK = afterIdx == name.endIndex
+                || !name[afterIdx].isNumber
+            if beforeOK && afterOK { return true }
+            // 无论是否命中，搜索起点都必须前进，避免死循环
+            searchStart = name.index(after: r.lowerBound)
+            if searchStart >= name.endIndex { break }
+        }
+        return false
+    }
+
+    // MARK: - plist 读改写
+
+    private static func plistFormat(_ data: Data) -> PropertyListSerialization.PropertyListFormat {
+        if data.starts(with: Data("bplist00".utf8)) { return .binary }
+        return .xml
+    }
+
+    private func featureState(from dict: [String: Any]) -> OverlayFeatureState {
+        var s = OverlayFeatureState()
+        if let arr = dict[OverlayKeys.intlDataRoamingAllowed] as? [Any],
+           !arr.isEmpty { s.freeRoaming = true }
+        if (dict[OverlayKeys.show5GStandaloneSwitch] as? Bool) == true { s.standalone5G = true }
+        if (dict[OverlayKeys.showVoNRSwitch] as? Bool) == true { s.voNR = true }
+        if dict[OverlayKeys.dataIndicatorOverrideForNRMmwave] as? String == OverlayKeys.nrPlusValue {
+            s.show5GA = true
+        }
+        return s
+    }
+
+    /// 把选项写进一份 overlay plist（原地合并/删除键）。
+    private func applyOptions(_ dict: inout [String: Any], options: CarrierOptions) {
+        // 免漫游
+        if options.freeRoaming {
+            dict[OverlayKeys.intlDataRoamingAllowed] = OverlayKeys.domesticPLMNs
+        } else {
+            dict.removeValue(forKey: OverlayKeys.intlDataRoamingAllowed)
+        }
+        // 独立 5G（SA）
+        if options.standalone5G {
+            dict[OverlayKeys.show5GStandaloneSwitch] = true
+            dict[OverlayKeys.supports5GStandalone] = true
+            dict[OverlayKeys.enable5GStandaloneByDefault] = true
+        } else {
+            dict.removeValue(forKey: OverlayKeys.show5GStandaloneSwitch)
+            dict.removeValue(forKey: OverlayKeys.supports5GStandalone)
+            dict.removeValue(forKey: OverlayKeys.enable5GStandaloneByDefault)
+        }
+        // 5G 高清通话（VoNR）
+        if options.voNR {
+            dict[OverlayKeys.showVoNRSwitch] = true
+            dict[OverlayKeys.supportsVoNR] = true
+            dict[OverlayKeys.enableVoNRByDefault] = true
+        } else {
+            dict.removeValue(forKey: OverlayKeys.showVoNRSwitch)
+            dict.removeValue(forKey: OverlayKeys.supportsVoNR)
+            dict.removeValue(forKey: OverlayKeys.enableVoNRByDefault)
+        }
+        // 状态栏 5G+（5G-A 路线显示）
+        if options.show5GA {
+            dict[OverlayKeys.dataIndicatorOverrideForNRMmwave] = OverlayKeys.nrPlusValue
+        } else {
+            dict.removeValue(forKey: OverlayKeys.dataIndicatorOverrideForNRMmwave)
+        }
+    }
+
+    // MARK: - 状态刷新
+
+    func refresh(plmn: String) {
+        guard !busy else { return }
+        var st = CarrierStatus()
+        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        st.osSupported = major >= 27
+        st.groups = Self.candidateGroups()
+        st.detectedPLMNs = Self.detectedPLMNs()
+
+        #if !targetEnvironment(simulator)
+        if st.osSupported, let (handle, _) = try? acquireOverlayAccess() {
+            worse_query_release(handle)
+            st.escapeUsable = true
+        }
+        #endif
+
+        if st.escapeUsable {
+            if let (handle, _) = try? acquireOverlayAccess() {
+                defer { worse_query_release(handle) }
+                st.overlayReachable = true
+                if let m = mode(Self.overlayDir) {
+                    st.dirMode = String(format: "%o", m)
+                    st.dirLocked = (m & 0o222) == 0 // 无写位 = 锁定（0555）
+                }
+                var backups = 0
+                for name in listDir(Self.backupDir) where !name.hasPrefix(".") {
+                    backups += 1
+                }
+                st.backupCount = backups
+
+                for name in listDir(Self.overlayDir) {
+                    guard !name.hasPrefix("."), name.hasSuffix(".plist") else { continue }
+                    let path = Self.overlayDir + "/" + name
+                    let matched = Self.fileNameMatches(name, plmn: plmn)
+                    var fstate = OverlayFeatureState()
+                    if let data = readFile(path),
+                       let obj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+                       let dict = obj as? [String: Any] {
+                        fstate = featureState(from: dict)
+                    }
+                    st.files.append(OverlayFile(
+                        name: name, path: path, size: fileSize(path),
+                        matched: matched, selected: matched, state: fstate))
+                }
+            }
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.status = st
+        }
+    }
+
+    /// UI 设置某个 overlay 文件的勾选状态。
+    func setSelected(name: String, _ value: Bool) {
+        status.files = status.files.map {
+            var f = $0; if f.name == name { f.selected = value }; return f
+        }
+    }
+
+    /// CoreTelephony 读各槽位的 MCC+MNC（拿不到就返回空，由用户手填）。
+    static func detectedPLMNs() -> [String] {
+        let info = CTTelephonyNetworkInfo()
+        var out: Set<String> = []
+        if let providers = info.serviceSubscriberCellularProviders {
+            for (_, carrier) in providers {
+                if let mcc = carrier?.mobileCountryCode,
+                   let mnc = carrier?.mobileNetworkCode {
+                    out.insert(mcc + mnc)
+                }
+            }
+        }
+        return out.sorted()
+    }
+
+    // MARK: - 权限锁（对齐 FiveA：锁 0555 防 CommCenter 重写；解锁 0755/0644）
+
+    func setLocked(_ locked: Bool) throws {
+        try run(locked ? "lock" : "unlock") {
+            let dirMode: mode_t = locked ? 0o555 : 0o755
+            if chmod(Self.overlayDir, dirMode) != 0 {
+                throw CarrierError.io("chmod Overlay: " + String(cString: strerror(errno)))
+            }
+            for name in listDir(Self.overlayDir) {
+                guard !name.hasPrefix(".") else { continue }
+                let path = Self.overlayDir + "/" + name
+                _ = chmod(path, locked ? 0o444 : 0o644)
+            }
+            log.append(locked
+                ? "[lock] Overlay 已锁 0555/0444，重启后 CommCenter 不会重写"
+                : "[unlock] Overlay 已解锁 0755/0644")
+        }
+    }
+
+    // MARK: - 应用 / 还原
+
+    /// 把选项写入所选 overlay 文件。自动处理：目录锁 → 备份 → 写入 → 重新锁。
+    func apply(options: CarrierOptions, plmn: String) throws {
+        try run("apply") {
+            let wasLocked = status.dirLocked
+            let targets = status.files.filter { $0.selected }
+            guard !targets.isEmpty else { throw CarrierError.noMatchedFiles(plmn) }
+
+            if wasLocked {
+                log.append("[apply] 目录处于锁定状态，先临时解锁")
+                try unlockForWrite()
+            }
+            try ensureDir(Self.backupDir)
+
+            var written = 0
+            for file in targets {
+                // 备份（只备一次原版，不覆盖已有备份）
+                let backupPath = Self.backupDir + "/" + file.name + ".orig"
+                if mode(backupPath) == nil, let original = readFile(file.path) {
+                    try writeFile(backupPath, original, create: true)
+                    log.append("[backup] \(file.name) 已备份到 Overlay/.qpe5g/")
+                }
+                guard let data = readFile(file.path),
+                      let obj = try? PropertyListSerialization.propertyList(
+                        from: data, options: [.mutableContainersAndLeaves], format: nil),
+                      var dict = obj as? [String: Any] else {
+                    log.append("[skip] \(file.name) 不是可解析的 plist，跳过")
+                    continue
+                }
+                applyOptions(&dict, options: options)
+                let fmt = Self.plistFormat(data)
+                let out = try PropertyListSerialization.data(
+                    fromPropertyList: dict, format: fmt, options: 0)
+                // 原地覆盖（文件可能被锁成 0444，先恢复写位）
+                _ = chmod(file.path, 0o644)
+                try writeFile(file.path, out, create: false)
+                written += 1
+                log.append("[write] \(file.name)：已写入（免漫游=\(options.freeRoaming ? "开" : "关") 独立5G=\(options.standalone5G ? "开" : "关") VoNR=\(options.voNR ? "开" : "关") 5G-A显示=\(options.show5GA ? "开" : "关")）")
+            }
+
+            if wasLocked {
+                log.append("[apply] 恢复锁权限")
+                try chmodDir(0o555, files: 0o444)
+            }
+            guard written > 0 else {
+                throw CarrierError.io("没有任何文件被写入")
+            }
+            log.append("[done] 已写入 \(written) 个 overlay 文件；**重启手机**后 CommCenter 才会读取新配置")
+        }
+    }
+
+    /// 从原位备份还原全部 overlay 文件，并解除锁定。
+    func restore() throws {
+        try run("restore") {
+            let backups = listDir(Self.backupDir).filter { $0.hasSuffix(".orig") }
+            guard !backups.isEmpty else {
+                log.append("[restore] 没有任何备份可还原")
+                return
+            }
+            try unlockForWrite()
+            var restored = 0
+            for name in backups {
+                let original = String(name.dropLast(5)) // 去掉 ".orig"
+                let backupPath = Self.backupDir + "/" + name
+                let targetPath = Self.overlayDir + "/" + original
+                guard let data = readFile(backupPath) else { continue }
+                _ = chmod(targetPath, 0o644)
+                try writeFile(targetPath, data, create: false)
+                restored += 1
+                log.append("[restore] \(original) 已还原")
+            }
+            log.append("[done] 已还原 \(restored) 个文件；重启手机生效")
+        }
+    }
+
+    // MARK: - 内部小工具
+
+    private func unlockForWrite() throws {
+        try chmodDir(0o755, files: 0o644)
+        log.append("[apply] Overlay 临时解锁 0755/0644")
+    }
+
+    private func chmodDir(_ dirMode: mode_t, files: mode_t) throws {
+        if chmod(Self.overlayDir, dirMode) != 0 {
+            throw CarrierError.io("chmod Overlay: " + String(cString: strerror(errno)))
+        }
+        for name in listDir(Self.overlayDir) {
+            guard !name.hasPrefix(".") else { continue }
+            _ = chmod(Self.overlayDir + "/" + name, files)
+        }
+    }
+
+    private func run(_ action: String, _ body: () throws -> Void) throws {
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 else {
+            throw CarrierError.osUnsupported
+        }
+        DispatchQueue.main.async { self.busy = true }
+        defer { DispatchQueue.main.async { self.busy = false } }
+        let (handle, _) = try acquireOverlayAccess()
+        defer { worse_query_release(handle) }
+        do {
+            try body()
+        } catch {
+            log.append("[err] \(action): \(error.localizedDescription)")
+            throw error
+        }
+    }
+}
