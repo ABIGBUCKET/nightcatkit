@@ -269,8 +269,12 @@ final class IAP2Link {
             guard let self else { return }
             while self.phase != .idle, !sock.isClosed() {
                 var timedOut = false
-                var err: NSError?
-                let data = sock.readExactLength(4096, timeout: 2.0, timedOut: &timedOut, error: &err)
+                let data: Data?
+                do {
+                    data = try sock.readExactLength(4096, timeout: 2.0, timedOut: &timedOut)
+                } catch {
+                    data = nil
+                }
                 if let data, !data.isEmpty {
                     self.queue.async { self.ingest(data) }
                 } else if !timedOut {

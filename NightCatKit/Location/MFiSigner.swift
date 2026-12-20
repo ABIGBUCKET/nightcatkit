@@ -124,7 +124,8 @@ final class MFiSigner {
         _ = try ci.readElement()                       // contentType OID
         try ci.expectTag(0xA0, "PKCS#7 content [0]")
         let sdLen = try ci.readLength()
-        var signedData = try DERReader(try ci.readData(sdLen)).readElement()
+        let sdReader = DERReader(try ci.readData(sdLen))
+        var signedData = try sdReader.readElement()
 
         var sd = DERReader(signedData)
         _ = try sd.readElement()                       // version INTEGER

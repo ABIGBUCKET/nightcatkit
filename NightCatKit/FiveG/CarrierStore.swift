@@ -28,7 +28,7 @@ import CoreTelephony
 enum CarrierError: LocalizedError {
     case osUnsupported
     case noAppGroup
-    case escape(Int32, String)
+    case escape(Int64, String)
     case io(String)
     case noOverlayDir
     case noMatchedFiles(String)
@@ -100,7 +100,7 @@ final class CarrierStore: ObservableObject {
         guard !candidates.isEmpty else { throw CarrierError.noAppGroup }
         log.append("[escape] 可用 App Group：\(candidates.joined(separator: ", "))")
 
-        var lastCode: Int32 = -1
+        var lastCode: Int64 = -1
         var lastDetail = ""
         for group in candidates {
             var handle = worse_query(Self.overlayDir, group, false, createDir)

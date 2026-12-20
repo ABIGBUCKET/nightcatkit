@@ -26,7 +26,7 @@ import Combine
 enum SecondError: LocalizedError {
     case osUnsupported
     case noAppGroup
-    case escape(Int32, String)
+    case escape(Int64, String)
     case io(String)
 
     var errorDescription: String? {
@@ -80,7 +80,7 @@ final class SecondStore: ObservableObject {
         guard !candidates.isEmpty else { throw SecondError.noAppGroup }
         log.append("[escape] 可用 App Group：\(candidates.joined(separator: ", "))")
 
-        var lastCode: Int32 = -1
+        var lastCode: Int64 = -1
         var lastDetail = ""
         for group in candidates {
             // (path, group, alt_flags, create_dir) — create_dir=true skips the
