@@ -41,7 +41,7 @@ final class AdLockStore: ObservableObject {
     @Published private(set) var escapeUsable = false
     @Published private(set) var scannedContainers = 0
     @Published private(set) var lastScanError: String?
-    @Published var lockRiskyTargets = UserDefaults.standard.bool(forKey: Self.riskyUnlockKey) {
+    @Published var lockRiskyTargets = UserDefaults.standard.bool(forKey: AdLockStore.riskyUnlockKey) {
         didSet { UserDefaults.standard.set(lockRiskyTargets, forKey: Self.riskyUnlockKey) }
     }
 
@@ -261,8 +261,8 @@ final class AdLockStore: ObservableObject {
         let fd = open(sentinel, O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0o444)
         guard fd >= 0 else { throw Self.io("open sentinel") }
         let text = "splash ad cache locked by NightCatKit"
-        _ = text.utf8.withUnsafeBytes { raw in
-            write(fd, raw.baseAddress, raw.count)
+        Data(text.utf8).withUnsafeBytes { raw in
+            _ = write(fd, raw.baseAddress, raw.count)
         }
         close(fd)
         // 3. 锁文件 + 锁目录

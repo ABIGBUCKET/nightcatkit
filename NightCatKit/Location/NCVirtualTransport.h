@@ -49,6 +49,9 @@ extern NSString * const NCVirtualErrorDomain;
 
 - (nullable instancetype)initWithEventHandler:(NCVirtualEventHandler)handler error:(NSError * _Nullable * _Nullable)error;
 
+/// 便捷工厂：Swift 侧用这个拿完整错误（nullable init 的 error 出参会被 Swift 剥掉）。
++ (nullable NCVirtualTransport *)createTransportWithEventHandler:(NCVirtualEventHandler)handler error:(NSError * _Nullable * _Nullable)error;
+
 /// 配件侧 → iPhone 方向发送。
 - (BOOL)forwardData:(NSData *)data error:(NSError * _Nullable * _Nullable)error;
 

@@ -86,10 +86,10 @@ final class SecondStore: ObservableObject {
             // (path, group, alt_flags, create_dir) — create_dir=true skips the
             // unprivileged preflight stat, which a sandboxed app cannot do on
             // /var/mobile/Library/SpringBoard.
-            var handle = worse_query(Self.springBoardDir as NSString, group as NSString, false, true)
+            var handle = worse_query(Self.springBoardDir, group, false, true)
             if handle < 0 {
                 // iOS 26.x needs different flags; try the alternate set once.
-                handle = worse_query(Self.springBoardDir as NSString, group as NSString, true, true)
+                handle = worse_query(Self.springBoardDir, group, true, true)
             }
             if handle >= 0 {
                 log.append("[escape] 成功：group=\(group) handle=\(handle)")

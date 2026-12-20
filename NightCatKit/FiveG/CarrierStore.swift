@@ -58,6 +58,7 @@ struct OverlayFile: Identifiable, Equatable {
     let matched: Bool
     var selected: Bool
     var state: OverlayFeatureState
+    var id: String { name }
 }
 
 struct CarrierStatus: Equatable {
@@ -102,9 +103,9 @@ final class CarrierStore: ObservableObject {
         var lastCode: Int32 = -1
         var lastDetail = ""
         for group in candidates {
-            var handle = worse_query(Self.overlayDir as NSString, group as NSString, false, createDir)
+            var handle = worse_query(Self.overlayDir, group, false, createDir)
             if handle < 0 {
-                handle = worse_query(Self.overlayDir as NSString, group as NSString, true, createDir)
+                handle = worse_query(Self.overlayDir, group, true, createDir)
             }
             if handle >= 0 {
                 log.append("[escape] 成功：group=\(group) handle=\(handle)")
@@ -334,8 +335,8 @@ final class CarrierStore: ObservableObject {
         var out: Set<String> = []
         if let providers = info.serviceSubscriberCellularProviders {
             for (_, carrier) in providers {
-                if let mcc = carrier?.mobileCountryCode,
-                   let mnc = carrier?.mobileNetworkCode {
+                if let mcc = carrier.mobileCountryCode,
+                   let mnc = carrier.mobileNetworkCode {
                     out.insert(mcc + mnc)
                 }
             }

@@ -44,14 +44,11 @@ struct SignalTabView: View {
                       ok: store.status.escapeUsable)
             if store.status.archiveExists {
                 let s = store.status.secondary
-                let text: String
-                if s.isOurHideProfile {
-                    text = "副卡已隐藏（本 App 档案）"
-                } else if s.entryPresent {
-                    text = "存在副卡覆盖\(s.name.map { "（名称：\($0)）" } ?? "")（可能来自其他工具）"
-                } else {
-                    text = "存在覆盖档案（无副卡条目）"
-                }
+                let text: String = {
+                    if s.isOurHideProfile { return "副卡已隐藏（本 App 档案）" }
+                    if s.entryPresent { return "存在副卡覆盖\(s.name.map { "（名称：\($0)）" } ?? "")（可能来自其他工具）" }
+                    return "存在覆盖档案（无副卡条目）"
+                }()
                 statusRow("覆盖档案", text, ok: s.isOurHideProfile)
             } else {
                 statusRow("覆盖档案", "无（状态栏全实时）", ok: true)
@@ -127,7 +124,7 @@ struct SignalTabView: View {
         HStack {
             Text(title)
             Spacer()
-            Text(value).foregroundStyle(ok ? .secondary : .orange)
+            Text(value).foregroundStyle(ok ? Color.secondary : Color.orange)
         }
     }
 

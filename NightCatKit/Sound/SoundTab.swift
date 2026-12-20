@@ -121,7 +121,7 @@ struct SoundTabView: View {
         HStack {
             Text(title)
             Spacer()
-            Text(value).foregroundStyle(ok ? .secondary : .orange)
+            Text(value).foregroundStyle(ok ? Color.secondary : Color.orange)
         }
     }
 }

@@ -110,7 +110,7 @@ final class GPXParser: NSObject, XMLParserDelegate {
         parser.delegate = self
         guard parser.parse() else {
             throw NSError(domain: "com.nightcat.gpx", code: 2,
-                          userInfo: [NSLocalizedDescriptionKey: parser.error?.localizedDescription ?? "GPX 解析失败"])
+                          userInfo: [NSLocalizedDescriptionKey: parser.parserError?.localizedDescription ?? "GPX 解析失败"])
         }
         if name == nil { name = firstName }
     }

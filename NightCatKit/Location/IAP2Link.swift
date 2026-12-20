@@ -130,15 +130,14 @@ final class IAP2Link {
                     }
                 }
             }
-            var error: NSError?
-            let transport = NCVirtualTransport(eventHandler: eventHandler, error: &error)
-            if transport == nil {
-                LogStore.shared.append("[iap2] \(error?.localizedDescription ?? "transport nil")")
-                self.setPhase(.failed(error?.localizedDescription ?? "CoreAccessories 不可用"))
-            } else {
+            do {
+                let transport = try NCVirtualTransport.createTransport(eventHandler: eventHandler)
                 self.transport = transport
-                LogStore.shared.append("[iap2] 虚拟配件已发布（connection=\(transport?.connectionUUID?.prefix(8) ?? "?")）")
+                LogStore.shared.append("[iap2] 虚拟配件已发布（connection=\(transport.connectionUUID?.prefix(8) ?? "?")）")
                 self.startReadLoop()
+            } catch {
+                LogStore.shared.append("[iap2] \(error.localizedDescription)")
+                self.setPhase(.failed("CoreAccessories 不可用：\(error.localizedDescription)"))
             }
         }
     }
@@ -180,9 +179,10 @@ final class IAP2Link {
 
     private func rawSend(_ data: Data) {
         guard let transport else { return }
-        var err: NSError?
-        if !transport.forwardData(data, error: &err) {
-            LogStore.shared.append("[iap2] 发送失败：\(err?.localizedDescription ?? transport.lastDiagnostic ?? "?")")
+        do {
+            try transport.forwardData(data)
+        } catch {
+            LogStore.shared.append("[iap2] 发送失败：\(error.localizedDescription)")
         }
     }
 
@@ -267,7 +267,7 @@ final class IAP2Link {
         guard let sock = transport?.socket else { return }
         let thread = Thread { [weak self] in
             guard let self else { return }
-            while self.phase != .idle, !sock.isClosed {
+            while self.phase != .idle, !sock.isClosed() {
                 var timedOut = false
                 var err: NSError?
                 let data = sock.readExactLength(4096, timeout: 2.0, timedOut: &timedOut, error: &err)

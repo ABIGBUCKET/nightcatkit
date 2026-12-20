@@ -114,7 +114,7 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
         }
     }
 
-    private var isFailed: Bool {
+    var isFailed: Bool {
         if case .failed = phase { return true } else { return false }
     }
 
@@ -127,7 +127,7 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
                 phase = .failed("经纬度格式错误")
                 return
             }
-            var coords = (lat, lon)
+            var coords: (lat: Double, lon: Double) = (lat, lon)
             if gcj02Input { coords = GCJ02.toWGS84(lat: lat, lon: lon) }
             LogStore.shared.append(String(format: "[reloc] 定点注入 → %.5f, %.5f%@", coords.lat, coords.lon,
                                           gcj02Input ? "（GCJ-02 已转 WGS-84）" : ""))

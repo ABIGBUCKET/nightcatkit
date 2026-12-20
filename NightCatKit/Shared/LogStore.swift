@@ -6,7 +6,8 @@
 import Foundation
 import Combine
 
-@MainActor
+// 不加 @MainActor：append 会被后台线程/代理回调直接调用，
+// 线程安全靠 append 内部的 DispatchQueue.main.async 保证。
 final class LogStore: ObservableObject {
     static let shared = LogStore()
     static let logNotification = Notification.Name("NightCat.worse_query.log")

@@ -125,14 +125,14 @@ struct AdLockTabView: View {
                         var w = store.whitelistedBundles
                         w.remove(hit.containerID)
                         store.whitelistedBundles = w
-                        objectWillChange.send()
+                        store.objectWillChange.send()
                     }.tint(.orange)
                 } else {
                     Button("白名单") {
                         var w = store.whitelistedBundles
                         w.insert(hit.containerID)
                         store.whitelistedBundles = w
-                        objectWillChange.send()
+                        store.objectWillChange.send()
                     }.tint(.blue)
                 }
             }
@@ -177,7 +177,7 @@ struct AdLockTabView: View {
         HStack {
             Text(title)
             Spacer()
-            Text(value).foregroundStyle(ok ? .secondary : .orange).font(.footnote)
+            Text(value).foregroundStyle(ok ? Color.secondary : Color.orange).font(.footnote)
         }
     }
 

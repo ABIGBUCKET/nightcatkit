@@ -44,8 +44,7 @@ struct LocationTabView: View {
             if store.phase == .injecting {
                 row("已注入帧", "\(store.injectedFrames)", ok: true)
                 if let last = store.lastInjected {
-                    let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
-                    row("最近一帧", f.string(from: last), ok: true)
+                    row("最近一帧", Self.timeText(last), ok: true)
                 }
             }
             if store.mode == .route, store.routeTotalMeters > 0 {
@@ -123,7 +122,7 @@ struct LocationTabView: View {
 
     private var controlSection: some View {
         Section {
-            if store.phase == .idle || isFailed {
+            if store.phase == .idle || store.isFailed {
                 Button {
                     store.start()
                 } label: {
@@ -190,11 +189,17 @@ struct LocationTabView: View {
         }
     }
 
+    private static func timeText(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f.string(from: date)
+    }
+
     private func row(_ title: String, _ value: String, ok: Bool) -> some View {
         HStack {
             Text(title)
             Spacer()
-            Text(value).foregroundStyle(ok ? .secondary : .orange).font(.footnote)
+            Text(value).foregroundStyle(ok ? Color.secondary : Color.orange).font(.footnote)
         }
     }
 }

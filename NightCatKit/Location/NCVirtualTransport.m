@@ -163,8 +163,11 @@ static NSString *NCDiag(NSString *key, NSString *detail) {
     return self;
 }
 
-- (void)emit:(NCVirtualEvent)event detail:(NSString * _Nullable)detail data:(NSData * _Nullable)data {
-    NCVirtualEventHandler h = _handler;
++ (nullable NCVirtualTransport *)createTransportWithEventHandler:(NCVirtualEventHandler)handler error:(NSError * _Nullable * _Nullable)error {
+    return [[self alloc] initWithEventHandler:handler error:error];
+}
+
+- (void)emit:(NCVirtualEvent)event detail:(NSString * _Nullable)detail data:(NSData * _Nullable)data {    NCVirtualEventHandler h = _handler;
     if (!h) return;
     dispatch_async(_eventQueue, ^{ h(event, detail, data); });
 }

@@ -123,14 +123,16 @@ final class MFiSigner {
         var ci = DERReader(contentInfo)
         _ = try ci.readElement()                       // contentType OID
         try ci.expectTag(0xA0, "PKCS#7 content [0]")
-        var signedData = try DERReader(try ci.readLength() |> { ci.readData($0) }).readElement()
+        let sdLen = try ci.readLength()
+        var signedData = try DERReader(try ci.readData(sdLen)).readElement()
 
         var sd = DERReader(signedData)
         _ = try sd.readElement()                       // version INTEGER
         _ = try sd.readElement()                       // digestAlgorithms SET
         _ = try sd.readElement()                       // encapContentInfo SEQ
         try sd.expectTag(0xA0, "PKCS#7 certificates [0]")
-        var certs = DERReader(try sd.readLength() |> { sd.readData($0) })
+        let certsLen = try sd.readLength()
+        var certs = DERReader(try sd.readData(certsLen))
         return try certs.readElement()                 // leaf Certificate SEQ
     }
 
@@ -143,7 +145,8 @@ final class MFiSigner {
         _ = try p8.readElement()                       // version INTEGER
         _ = try p8.readElement()                       // AlgorithmIdentifier SEQ
         try p8.expectTag(0x04, "PKCS#8 privateKey OCTET STRING")
-        var ec = DERReader(try p8.readLength() |> { p8.readData($0) })
+        let ecLen = try p8.readLength()
+        var ec = DERReader(try p8.readData(ecLen))
         var ecSeq = try ec.readElement()
 
         var s = DERReader(ecSeq)
@@ -156,9 +159,11 @@ final class MFiSigner {
         var publicKey = Data()
         if !s.isAtEnd {
             try s.expectTag(0xA1, "EC publicKey [1]")
-            var bit = DERReader(try s.readLength() |> { s.readData($0) })
+            let bitLen = try s.readLength()
+            var bit = DERReader(try s.readData(bitLen))
             try bit.expectTag(0x03, "EC publicKey BIT STRING")
-            var point = try bit.readLength() |> { bit.readData($0) }
+            let pointLen = try bit.readLength()
+            var point = try bit.readData(pointLen)
             if let first = point.first, first == 0 { point = point.dropFirst() }
             publicKey = point
         }
@@ -176,9 +181,4 @@ final class MFiSigner {
         }
         return key
     }
-}
-
-// 链式读取小工具：length |> data
-private func |> (length: Int, read: (Int) throws -> Data) throws -> Data {
-    try read(length)
 }
