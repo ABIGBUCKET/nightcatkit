@@ -261,6 +261,22 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
 
     // MARK: - 航线管理
 
+    /// 直接加载一组航点（地图道路路线规划等来源），并切到航线模式。
+    func loadRoute(waypoints newWaypoints: [GPXWaypoint], name: String) {
+        guard !newWaypoints.isEmpty else {
+            LogStore.shared.append("[reloc] 路线点为空，未加载")
+            return
+        }
+        let newRoute = GPXRoute()
+        newRoute.replace(waypoints: newWaypoints, name: name)
+        route = newRoute
+        routeMeters = 0
+        routeProgress = 0
+        routeTotalMeters = newRoute.totalDistance
+        mode = .route
+        LogStore.shared.append("[reloc] 路线已生成：\(name)（\(newWaypoints.count) 点，\(Int(newRoute.totalDistance))m）")
+    }
+
     func loadRoute(from url: URL) {
         do {
             let data = try Data(contentsOf: url)

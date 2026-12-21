@@ -20,6 +20,12 @@ final class GPXRoute: ObservableObject {
 
     var isEmpty: Bool { waypoints.isEmpty }
 
+    /// 直接替换航点（用于地图道路路线规划等非 GPX 文件来源）。
+    func replace(waypoints newWaypoints: [GPXWaypoint], name newName: String) {
+        waypoints = newWaypoints
+        name = newName
+    }
+
     /// 估算总里程（米，球面距离累加）。
     var totalDistance: Double {
         guard waypoints.count > 1 else { return 0 }

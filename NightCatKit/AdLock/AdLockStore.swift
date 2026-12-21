@@ -243,9 +243,11 @@ final class AdLockStore: ObservableObject {
             guard let self else { return }
             var out = "NC-ADLOCK-DIAG-BEGIN\n"
             var names: [String: String] = [:]
+            var containerToBundle: [String: String] = [:]
             if let database = try? GXLaunchServicesDatabase.applications(false) as? [String: [AnyHashable: Any]] {
                 for (bundleID, record) in database {
                     if let n = record["name"] as? String { names[bundleID] = n }
+                    if let c = record["container"] as? String { containerToBundle[c] = bundleID }
                 }
             }
             let root = "/private/var/mobile/Containers/Data/Application"
@@ -256,7 +258,9 @@ final class AdLockStore: ObservableObject {
                 defer { worse_query_release(lease) }
                 for uuid in Self.listDir(root) {
                     let path = root + "/" + uuid
-                    guard let id = Self.containerIdentity(path) else { continue }
+                    // 身份解析：优先 LaunchServices 反查（container→bundleID），
+                    // 其次 metadata plist（iOS 27 已不可靠），最后 UUID 兜底。
+                    let id = containerToBundle[path] ?? Self.containerIdentity(path) ?? uuid
                     let name = names[id] ?? ""
                     let hay = (id + " " + name).lowercased()
                     guard Self.diagnoseKeywords.contains(where: { hay.contains($0.lowercased()) }) else { continue }

@@ -40,13 +40,14 @@ GitHub Actions（push main / 打 tag）自动出包并发布 Release。IPA 为 a
 1. **虚拟配件**（`NCVirtualTransport.m`）：dlopen 私有框架 **CoreAccessories**，`ACCTransportClient.sharedClient` → `createConnectionWithType:andIdentifier:`（socketpair 传输）→ `createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:` → `publishConnectionWithUUID:`，让 iOS 认为有一个真实配件接入；配件↔手机双向数据走 socketpair（`NCStreamSocket`：poll 超时读写）。
 2. **iAP2 链路**（`NCIAP2Wire.m` + `IAP2Link.swift`）：链路层按 Apple 公开 iAP2 规范实现（`FF FA` 同步字 + 长度 + 8 位补数校验和；会话包 session/control/seq/ack；控制会话 SYN→SYNACK→ACK）→ Identify（名称 NightCat GPS）→ MFi 认证挑战 → 定位包会话。
 3. **MFi 认证**（`MFiSigner.swift`）：手写 ASN.1 DER 解析（同 Reloc 的 RLASN1DER 思路）——`MFi/certificate.p7b`（PKCS#7 SignedData → leaf 证书）+ `MFi/identity.pk8`（PKCS#8 → SecKey 私钥），对挑战做 ECDSA-P256/SHA256 签名（Security.framework）。证书文件逐字取自 Reloc.app。
-4. **定位注入**（`NMEA.swift` / `LocationStore.swift`）：合成 GGA/RMC/GSA/GSV/VTG NMEA 帧按间隔发给 locationd；系统把定位标记为 `isProducedByAccessory`（硬件 GPS），全系统生效。支持定点 / GPX 航线回放（等速插值、循环、航向）、GCJ-02→WGS-84、微抖动、后台双保活（background location + 运行时合成静音 WAV 循环）、停止后自动请求真实定位刷新缓存。
+4. **定位注入**（`NMEA.swift` / `LocationStore.swift`）：合成 GGA/RMC/GSA/GSV/VTG NMEA 帧按间隔发给 locationd；系统把定位标记为 `isProducedByAccessory`（硬件 GPS），全系统生效。支持定点 / GPX 航线回放（等速插值、循环、航向）、**地图选点 / 地点搜索**（MKLocalSearch，对应 Reloc 的 `LocationSearchCompleter` / `activeMapCoordinate`）、**道路路线规划**（MKDirections 驾车/步行，对应 Reloc 的 `RoadRoutePlanner`）、GCJ-02→WGS-84、微抖动、后台双保活（background location + 运行时合成静音 WAV 循环）、停止后自动请求真实定位刷新缓存。
 
 ### ⚠️ 待真机验证（按风险排序）
 
-- **CoreAccessories 选择子签名**：`createEndpointWithTransportType:...` 的参数序列是从 Reloc 二进制字符串交叉验证的，不同固件 ABI 可能有差异（对应 Reloc 的 `error.virtual.incompatible_abi`）——失败时状态灯会停在「发布虚拟配件…」，看日志里的诊断键。
+- **CoreAccessories 选择子签名**：`createConnectionWithType:andIdentifier:` / `createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:` / `publishConnectionWithUUID:` 三个选择子名已从 Reloc 二进制逐字交叉验证一致（`__OBJC_$_INSTANCE_METHODS` 符号）。参数序列仍待真机验证，不同固件 ABI 可能有差异（对应 Reloc 的 `error.virtual.incompatible_abi`）——失败时状态灯会停在「发布虚拟配件…」，看日志里的诊断键。
+- **`setTransportType:` 缺口（逆向新发现）**：Reloc 二进制含 `setTransportType:` 选择子，但本移植的 `NCVirtualTransport.m` 未调用。疑似 Reloc 在建立连接后额外设置了传输类型；**待真机验证**：若端点发布成功但链路收不到数据，优先在 `createConnectionWithType:` 之后补 `setTransportType:`（需先确认其接收的是字符串还是枚举，盲调 objc_msgSend 有崩溃风险）。
 - **iAP2 消息/参数 ID**：公开规范值 + Reloc 字符串推断，集中在 `IAP2Const`（IAP2Link.swift 顶部）；握手/认证卡住时按日志调整 ID 即可，链路层编解码是自洽的。
-- 传输类型 `socketpair` / 协议 `iap2` / 端点标识 `com.nightcat.virtual.gps` 为推断值，如有需要一并调 `NCVirtualTransport.m` 顶部常量。
+- 传输类型 `socketpair` / 协议 `iap2` / 端点标识 `com.nightcat.virtual.gps` 为推断值：Reloc 二进制中**没有**裸 `iap2`/`IAP2` 或 `com.apple.*` 字符串字面量，无法直接印证传输类型/协议实参；Reloc 端点标识为 `dev.reloc.virtual-accessory`（端点标识为 app 私有，本移植用 `com.nightcat.virtual.gps` 不是 bug）。如有需要一并调 `NCVirtualTransport.m` 顶部常量。
 - 认证流程依赖 Reloc 包内的 MFi 证书有效性；如设备侧校验加严则此路不通（风险已知）。
 
 ## 目录结构

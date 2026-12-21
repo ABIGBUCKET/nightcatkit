@@ -552,7 +552,7 @@ final class CarrierStore: ObservableObject {
     func refreshIPCCPrefs() {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
-            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
+            _ = try? Hotd0g.grant(Self.carrierBundlesDir)
             var st = IPCCPrefsStatus()
             st.files = self.scanIPCCPrefs()
             st.bundlesLocked = Self.ipccBundlesLockedOnDisk()
@@ -641,7 +641,7 @@ final class CarrierStore: ObservableObject {
 
     func bumpIPCCVersion(_ file: CarrierPrefsFile, mode: String) throws {
         try run("ipcc-version(\(mode))") {
-            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
+            _ = try? Hotd0g.grant(Self.carrierBundlesDir)
             try self.bumpIPCCVersionFile(file, mode: mode)
         }
     }
@@ -649,7 +649,7 @@ final class CarrierStore: ObservableObject {
     /// 还原某份 preferences 的原始版本
     func restoreIPCCVersion(_ file: CarrierPrefsFile) throws {
         try run("ipcc-restore") {
-            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
+            _ = try? Hotd0g.grant(Self.carrierBundlesDir)
             let backup = Self.backupDir + "/" + file.name + ".orig"
             guard let data = self.readFile(backup) else {
                 throw CarrierError.io("没有 \(file.name) 的备份")
@@ -690,7 +690,7 @@ final class CarrierStore: ObservableObject {
 
     func setIPCCBundleLocked(_ locked: Bool) throws {
         try run(locked ? "ipcc-lock" : "ipcc-unlock") {
-            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
+            _ = try? Hotd0g.grant(Self.carrierBundlesDir)
             try self.lockIPCCBundles(locked)
             DispatchQueue.main.async {
                 var st = self.ipccPrefs
@@ -715,7 +715,7 @@ final class CarrierStore: ObservableObject {
     func applyAllInOne(plmn: String) throws -> OneClickSummary {
         var summary = OneClickSummary()
         try run("one-click") {
-            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
+            _ = try? Hotd0g.grant(Self.carrierBundlesDir)
             // ① 5G：写推荐 Overlay
             let files = self.readOverlayFiles(plmn: plmn)
             guard !files.isEmpty else { throw CarrierError.noOverlayDir }
@@ -771,7 +771,7 @@ final class CarrierStore: ObservableObject {
     /// （主卡无服务时在高级选项里改用「追加数字」。）
     func applyIPCCPowerSave() throws {
         try run("ipcc-powersave") {
-            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
+            _ = try? Hotd0g.grant(Self.carrierBundlesDir)
             let files = self.scanIPCCPrefs()
             guard !files.isEmpty else {
                 throw CarrierError.io("没找到运营商配置（com.apple.carrier_*.plist）—— 本机可能只有单卡或结构不同")

@@ -5,12 +5,16 @@
 
 import SwiftUI
 import CoreLocation
+import MapKit
+import UIKit
 import UniformTypeIdentifiers
 
 struct LocationTabView: View {
     @StateObject private var store = LocationStore()
     @ObservedObject private var log = LogStore.shared
     @State private var showGPXPicker = false
+    @State private var showMapPicker = false
+    @State private var showRoutePlanner = false
     @State private var showFavoriteNameAlert = false
     @State private var favoriteName = ""
 
@@ -20,6 +24,7 @@ struct LocationTabView: View {
                 statusSection
                 modeSection
                 parameterSection
+                mapSection
                 favoritesSection
                 routeSection
                 settingsSection
@@ -45,6 +50,18 @@ struct LocationTabView: View {
                     let scoped = url.startAccessingSecurityScopedResource()
                     store.loadRoute(from: url)
                     if scoped { url.stopAccessingSecurityScopedResource() }
+                }
+            }
+            .sheet(isPresented: $showMapPicker) {
+                LocationMapPickerView(latitude: $store.latitude,
+                                      longitude: $store.longitude,
+                                      gcj02Input: $store.gcj02Input) {
+                    store.mode = .fixed
+                }
+            }
+            .sheet(isPresented: $showRoutePlanner) {
+                RoutePlannerView { waypoints, name in
+                    store.loadRoute(waypoints: waypoints, name: name)
                 }
             }
         }
@@ -108,6 +125,19 @@ struct LocationTabView: View {
         }
     }
 
+    private var mapSection: some View {
+        Section {
+            Button {
+                showMapPicker = true
+            } label: {
+                Label("地图选点 / 搜索地点", systemImage: "map.fill")
+            }
+            .disabled(isBusy)
+        } footer: {
+            Text("点按地图放置标记或按名称搜索，选定后回填定点表单；国内地图坐标默认按 GCJ-02 处理。")
+        }
+    }
+
     private var favoritesSection: some View {
         Section {
             ForEach(store.favorites, id: \.name) { fav in
@@ -147,8 +177,14 @@ struct LocationTabView: View {
                 Label("导入 GPX 航线", systemImage: "square.and.arrow.down")
             }
             .disabled(isBusy || store.mode != .route)
+            Button {
+                showRoutePlanner = true
+            } label: {
+                Label("地图道路路线规划", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+            }
+            .disabled(isBusy)
         } footer: {
-            Text("GPX 航线用 trkpt/rtept 航点按直线段插值推进；等速回放，可选循环。")
+            Text("GPX 航线用 trkpt/rtept 航点按直线段插值推进；道路路线经 MKDirections 沿真实道路生成，等速回放，可选循环。")
         }
     }
 
@@ -236,6 +272,459 @@ struct LocationTabView: View {
             Text(title)
             Spacer()
             Text(value).foregroundStyle(ok ? Color.secondary : Color.orange).font(.footnote)
+        }
+    }
+}
+
+// MARK: - 地图选点 / 地点搜索
+
+/// 地图选点面板：点按地图放置标记、按名称搜索地点，选定后回填定点表单。
+/// 对应 Reloc 的 LocationSearchCompleter（搜索）与 activeMapCoordinate（地图选点）。
+struct LocationMapPickerView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var latitude: String
+    @Binding var longitude: String
+    @Binding var gcj02Input: Bool
+    /// 确认后的收尾动作（例如切到定点模式）。
+    var onApply: () -> Void
+
+    @State private var region = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 39.90923, longitude: 116.397428),
+        span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05))
+    @State private var picked: CLLocationCoordinate2D?
+    @State private var searchText = ""
+    @State private var results: [MKMapItem] = []
+    @State private var isSearching = false
+    @State private var searchError: String?
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                searchHeader
+                if !results.isEmpty || searchError != nil {
+                    resultList
+                }
+                MapTapPicker(region: $region, picked: $picked)
+                footer
+            }
+            .navigationTitle("地图选点")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("使用此点") { confirm() }
+                        .disabled(picked == nil)
+                }
+            }
+        }
+    }
+
+    private var searchHeader: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索地点（如 天安门）", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onSubmit { search(searchText) }
+            }
+            .padding(8)
+            .background(Color(.secondarySystemBackground))
+            .cornerRadius(8)
+            Button("搜索") { search(searchText) }
+                .buttonStyle(.borderedProminent)
+                .disabled(searchText.trimmingCharacters(in: .whitespaces).isEmpty || isSearching)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+
+    private var resultList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let searchError {
+                Text(searchError).font(.footnote).foregroundStyle(.orange)
+                    .padding(.horizontal).padding(.vertical, 8)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(results, id: \.self) { item in
+                            Button { choose(item) } label: {
+                                HStack {
+                                    Image(systemName: "mappin.circle")
+                                        .foregroundStyle(Color.orange)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(item.name ?? "未命名地点").foregroundStyle(Color.primary)
+                                        if let addr = item.placemark.title {
+                                            Text(addr).font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.horizontal).padding(.vertical, 6)
+                            }
+                            Divider()
+                        }
+                    }
+                }
+                .frame(maxHeight: 180)
+            }
+        }
+        .background(Color(.systemBackground))
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                if let picked {
+                    Text(String(format: "已选：%.6f, %.6f", picked.latitude, picked.longitude))
+                        .font(.footnote).monospacedDigit()
+                } else {
+                    Text("点按地图放置标记，或搜索地点").font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            Toggle("地图坐标为 GCJ-02（国内地图）", isOn: $gcj02Input)
+                .font(.footnote)
+            Text("国内 Apple 地图为高德数据（GCJ-02），注入时会自动转 WGS-84；境外地图请关闭此开关。")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(12)
+    }
+
+    private func search(_ query: String) {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        isSearching = true
+        searchError = nil
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = q
+        request.region = region
+        MKLocalSearch(request: request).start { response, error in
+            DispatchQueue.main.async {
+                isSearching = false
+                if let error {
+                    searchError = error.localizedDescription
+                    results = []
+                } else if let items = response?.mapItems, !items.isEmpty {
+                    results = items
+                    // 地图聚焦到首个结果附近，但不自动选中，等用户点选列表
+                    let first = items[0].placemark.coordinate
+                    region = MKCoordinateRegion(center: first,
+                                                span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05))
+                } else {
+                    searchError = "未找到「\(q)」"
+                    results = []
+                }
+            }
+        }
+    }
+
+    private func choose(_ item: MKMapItem) {
+        let coord = item.placemark.coordinate
+        picked = coord
+        region = MKCoordinateRegion(center: coord,
+                                    span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02))
+        results = []
+    }
+
+    private func confirm() {
+        guard let picked else { return }
+        latitude = String(format: "%.6f", picked.latitude)
+        longitude = String(format: "%.6f", picked.longitude)
+        onApply()
+        dismiss()
+    }
+}
+
+/// 点按选点的 MKMapView 封装（iOS 16 无 MapReader，用 UIKit 手势转换坐标）。
+private struct MapTapPicker: UIViewRepresentable {
+    @Binding var region: MKCoordinateRegion
+    @Binding var picked: CLLocationCoordinate2D?
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView()
+        map.delegate = context.coordinator
+        map.setRegion(region, animated: false)
+        map.isZoomEnabled = true
+        map.isScrollEnabled = true
+        let tap = UITapGestureRecognizer(target: context.coordinator,
+                                         action: #selector(Coordinator.tapped(_:)))
+        map.addGestureRecognizer(tap)
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.syncAnnotation(map, picked: picked)
+        // 仅当外部（搜索定位）改变了 region 时才移动地图，避免与用户拖拽打架
+        if let last = context.coordinator.lastAppliedRegion {
+            if !Self.regionsEqual(last, region) {
+                map.setRegion(region, animated: true)
+                context.coordinator.lastAppliedRegion = region
+            }
+        } else {
+            context.coordinator.lastAppliedRegion = region
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    private static func regionsEqual(_ a: MKCoordinateRegion, _ b: MKCoordinateRegion) -> Bool {
+        abs(a.center.latitude - b.center.latitude) < 1e-6 &&
+        abs(a.center.longitude - b.center.longitude) < 1e-6 &&
+        abs(a.span.latitudeDelta - b.span.latitudeDelta) < 1e-6 &&
+        abs(a.span.longitudeDelta - b.span.longitudeDelta) < 1e-6
+    }
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        var parent: MapTapPicker
+        var lastAppliedRegion: MKCoordinateRegion?
+
+        init(_ parent: MapTapPicker) { self.parent = parent }
+
+        @objc func tapped(_ sender: UITapGestureRecognizer) {
+            guard let map = sender.view as? MKMapView else { return }
+            let point = sender.location(in: map)
+            let coord = map.convert(point, toCoordinateFrom: map)
+            parent.picked = coord
+        }
+
+        func syncAnnotation(_ map: MKMapView, picked: CLLocationCoordinate2D?) {
+            map.removeAnnotations(map.annotations)
+            guard let picked else { return }
+            let annotation = MKPointAnnotation()
+            annotation.coordinate = picked
+            annotation.title = String(format: "%.5f, %.5f", picked.latitude, picked.longitude)
+            map.addAnnotation(annotation)
+        }
+    }
+}
+
+// MARK: - 道路路线规划
+
+/// 地图道路路线规划：选起点/终点 → MKDirections 生成驾车/步行路线 → 转航点回填航线。
+/// 对应 Reloc 的 RoadRoutePlanner（MKDirections）。
+struct RoutePlannerView: View {
+    @Environment(\.dismiss) private var dismiss
+    /// 确认后把航点交回调用方（回填到航线模式）。
+    var onRoute: ([GPXWaypoint], String) -> Void
+
+    @State private var region = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 39.90923, longitude: 116.397428),
+        span: MKCoordinateSpan(latitudeDelta: 0.2, longitudeDelta: 0.2))
+    @State private var start: CLLocationCoordinate2D?
+    @State private var end: CLLocationCoordinate2D?
+    @State private var routePoints: [CLLocationCoordinate2D] = []
+    @State private var transport: MKDirectionsTransportType = .automobile
+    @State private var isPlanning = false
+    @State private var errorText: String?
+    @State private var distanceMeters: Double = 0
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                transportBar
+                RoutePlannerMap(region: $region, start: start, end: end,
+                                routePoints: routePoints) { coord in
+                    handleTap(coord)
+                }
+                footer
+            }
+            .navigationTitle("道路路线规划")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("使用路线") { confirm() }
+                        .disabled(routePoints.count < 2)
+                }
+            }
+        }
+    }
+
+    private var transportBar: some View {
+        Picker("方式", selection: $transport) {
+            Text("驾车").tag(MKDirectionsTransportType.automobile)
+            Text("步行").tag(MKDirectionsTransportType.walking)
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .onChange(of: transport) { _ in
+            if start != nil && end != nil { plan() }
+        }
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(statusText).font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                if distanceMeters > 0 {
+                    Text(String(format: "%.1f km", distanceMeters / 1000)).font(.footnote).monospacedDigit()
+                }
+            }
+            if let errorText {
+                Text(errorText).font(.footnote).foregroundStyle(.orange)
+            }
+            HStack {
+                Button("生成路线") { plan() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(start == nil || end == nil || isPlanning)
+                Button("清除") { reset() }
+                    .disabled(start == nil && end == nil)
+                Spacer()
+            }
+        }
+        .padding(12)
+    }
+
+    private var statusText: String {
+        if start == nil { return "点按地图设置起点" }
+        if end == nil { return "点按地图设置终点" }
+        return "已选起终点，点「生成路线」"
+    }
+
+    private func handleTap(_ coord: CLLocationCoordinate2D) {
+        if start == nil { start = coord }
+        else if end == nil { end = coord; plan() }
+        else { start = coord; end = nil; routePoints = []; distanceMeters = 0; errorText = nil }
+    }
+
+    private func reset() {
+        start = nil; end = nil; routePoints = []; distanceMeters = 0; errorText = nil
+    }
+
+    private func plan() {
+        guard let start, let end else { return }
+        isPlanning = true
+        errorText = nil
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
+        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: end))
+        request.transportType = transport
+        request.requestsAlternateRoutes = false
+        MKDirections(request: request).calculate { response, error in
+            DispatchQueue.main.async {
+                isPlanning = false
+                if let error {
+                    errorText = "路线规划失败：\(error.localizedDescription)"
+                    routePoints = []
+                    distanceMeters = 0
+                } else if let route = response?.routes.first {
+                    let count = route.polyline.pointCount
+                    var coords = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: count)
+                    route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
+                    routePoints = coords
+                    distanceMeters = route.distance
+                } else {
+                    errorText = "没有可用路线"
+                    routePoints = []
+                    distanceMeters = 0
+                }
+            }
+        }
+    }
+
+    private func confirm() {
+        let waypoints = routePoints.map { GPXWaypoint(lat: $0.latitude, lon: $0.longitude, elevation: nil) }
+        let name = transport == .automobile ? "驾车路线" : "步行路线"
+        onRoute(waypoints, name)
+        dismiss()
+    }
+}
+
+/// 道路路线地图：显示起点/终点标记与路线折线，点按选点。
+private struct RoutePlannerMap: UIViewRepresentable {
+    @Binding var region: MKCoordinateRegion
+    var start: CLLocationCoordinate2D?
+    var end: CLLocationCoordinate2D?
+    var routePoints: [CLLocationCoordinate2D]
+    var onTap: (CLLocationCoordinate2D) -> Void
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView()
+        map.delegate = context.coordinator
+        map.setRegion(region, animated: false)
+        map.isZoomEnabled = true
+        map.isScrollEnabled = true
+        let tap = UITapGestureRecognizer(target: context.coordinator,
+                                         action: #selector(Coordinator.tapped(_:)))
+        map.addGestureRecognizer(tap)
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.redraw(map)
+        if let last = context.coordinator.lastAppliedRegion {
+            if !Self.regionsEqual(last, region) {
+                map.setRegion(region, animated: true)
+                context.coordinator.lastAppliedRegion = region
+            }
+        } else {
+            context.coordinator.lastAppliedRegion = region
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    private static func regionsEqual(_ a: MKCoordinateRegion, _ b: MKCoordinateRegion) -> Bool {
+        abs(a.center.latitude - b.center.latitude) < 1e-6 &&
+        abs(a.center.longitude - b.center.longitude) < 1e-6 &&
+        abs(a.span.latitudeDelta - b.span.latitudeDelta) < 1e-6 &&
+        abs(a.span.longitudeDelta - b.span.longitudeDelta) < 1e-6
+    }
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        var parent: RoutePlannerMap
+        var lastAppliedRegion: MKCoordinateRegion?
+
+        init(_ parent: RoutePlannerMap) { self.parent = parent }
+
+        @objc func tapped(_ sender: UITapGestureRecognizer) {
+            guard let map = sender.view as? MKMapView else { return }
+            let point = sender.location(in: map)
+            parent.onTap(map.convert(point, toCoordinateFrom: map))
+        }
+
+        func redraw(_ map: MKMapView) {
+            map.removeOverlays(map.overlays)
+            map.removeAnnotations(map.annotations)
+            if let start = parent.start {
+                map.addAnnotation(annotation(start, "起点"))
+            }
+            if let end = parent.end {
+                map.addAnnotation(annotation(end, "终点"))
+            }
+            if parent.routePoints.count > 1 {
+                let polyline = parent.routePoints.withUnsafeBufferPointer {
+                    MKPolyline(coordinates: $0.baseAddress!, count: $0.count)
+                }
+                map.addOverlay(polyline)
+            }
+        }
+
+        private func annotation(_ coord: CLLocationCoordinate2D, _ title: String) -> MKPointAnnotation {
+            let a = MKPointAnnotation()
+            a.coordinate = coord
+            a.title = title
+            return a
+        }
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let polyline = overlay as? MKPolyline {
+                let renderer = MKPolylineRenderer(polyline: polyline)
+                renderer.strokeColor = .systemBlue
+                renderer.lineWidth = 4
+                return renderer
+            }
+            return MKOverlayRenderer(overlay: overlay)
         }
     }
 }

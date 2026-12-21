@@ -1043,6 +1043,21 @@ NSDictionary *hd_grant_path(NSString *path) {
     if ([canonical isEqualToString:@"/private/var/mobile/Library"] ||
         [canonical hasPrefix:@"/private/var/mobile/Library/"]) {
         NSDictionary *grant = hd_fid_grant(canonical);
+        // 系统保护子树（Carrier Bundles/Overlay）的 fid= 只发 read token，
+        // chmod/写入会 EPERM；Library 根发 read-write 且覆盖所有后代，回退换读写权。
+        NSString *tokenClass = grant[@"tokenClass"];
+        if ([grant[@"ok"] boolValue] && tokenClass.length &&
+            ![tokenClass containsString:@"read-write"] &&
+            ![canonical isEqualToString:@"/private/var/mobile/Library"]) {
+            L(@"grant %@ got %@ token, retrying Library root for read-write",
+              canonical, tokenClass);
+            NSDictionary *libraryGrant = hd_fid_grant(@"/private/var/mobile/Library");
+            if ([libraryGrant[@"ok"] boolValue] &&
+                [libraryGrant[@"tokenClass"] containsString:@"read-write"]) {
+                L(@"grant %@: Library read-write fallback OK", canonical);
+                return libraryGrant;
+            }
+        }
         // FileProvider refuses hidden items such as .facet-backups (EPERM);
         // the Library token covers every descendant, so fall back to it.
         if (![grant[@"ok"] boolValue] && !ConnectionLost() &&

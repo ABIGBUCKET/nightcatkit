@@ -191,7 +191,9 @@ final class SecondStore: ObservableObject {
     }
 
     private func writeState(_ state: StateFile) {
-        if let data = try? JSONEncoder().encode(state) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(state) {
             try? writeFile(StatusBarArchive.statePath, data, create: true)
         }
     }
