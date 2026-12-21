@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 //  StatusBarArchive.swift
-//  iOS 27+ ``StatusBarOverrides.archive`` writer — secondary-SIM hide profile.
+//  iOS 27+ ``StatusBarOverrides.archive`` writer — 完整美化版。
 //
-//  Derived from huami1314/Facet (GPL-3.0), Sources/Core/StatusBarArchive.swift,
-//  stripped down to the single purpose of this app: hide the secondary
-//  cellular status-bar item on iOS 27+ while leaving every other entry
-//  untouched (absent entries pass through to live data — verified by
-//  GoldenNugget 9.5.1+ and Prognosticate-X hardware research).
+//  Derived from huami1314/Facet (GPL-3.0), Sources/Core/StatusBarArchive.swift。
+//  iOS 27 起 SpringBoard 经 SBSystemStatusStatusBarOverridesArchiver 读取
+//  /var/mobile/Library/SpringBoard/StatusBarOverrides.archive（NSKeyedArchiver
+//  二进制 plist），root 为 _SBSystemStatusStatusBarOverridesArchiveRecord，
+//  statusBarData 是完整 STStatusBarData（蜂窝/时钟/电池/Wi-Fi/返回导航）。
 //
-//  The hide profile is the research-verified "NOSTATUS" shape:
-//  secondaryCellularEntry = { enabled: true } with string/status/displayValue/
-//  type/rawValue all omitted. On decode they read back as nil/0 and SpringBoard
-//  drops the whole secondary cellular item (no name, no bars, no dots).
+//  档案必须是**二进制** plist：同样的图写 XML 时字符串正常但数字字段会被
+//  SpringBoard 归一化成 0（Facet 踩过的坑）。
 //
-//  The archive must be a *binary* plist: the same graph as XML unarchives the
-//  strings fine but SpringBoard normalises its numeric fields to 0.
+//  缺席的条目全部实时透传（主卡/Wi-Fi/电量不动）——GoldenNugget 9.5.1+ 与
+//  Prognosticate-X 硬件研究验证过。
 //
+//  本文件的 hideSecondaryData() 保留自 HideSecond 时代：NOSTATUS 形态
+//  （secondaryCellularEntry = { enabled: true }，其余全缺省 → 整条副卡不渲染）。
 
 import Foundation
 
@@ -35,6 +35,57 @@ enum StatusBarArchive {
         "NSObject",
     ]
 
+    private static let wifiChain = [
+        "STStatusBarDataWifiEntry",
+        "STStatusBarDataNetworkEntry",
+        "STStatusBarDataIntegerEntry",
+        "STStatusBarDataEntry",
+        "NSObject",
+    ]
+
+    private static let batteryChain = [
+        "STStatusBarDataBatteryEntry",
+        "STStatusBarDataEntry",
+        "NSObject",
+    ]
+
+    private static let stringChain = [
+        "STStatusBarDataStringEntry",
+        "STStatusBarDataEntry",
+        "NSObject",
+    ]
+
+    private static let entryChain = [
+        "STStatusBarDataEntry",
+        "NSObject",
+    ]
+
+    private static let boolEntryChain = [
+        "STStatusBarDataBoolEntry",
+        "STStatusBarDataEntry",
+        "NSObject",
+    ]
+
+    private static let locationChain = [
+        "STStatusBarDataLocationEntry",
+        "STStatusBarDataEntry",
+        "NSObject",
+    ]
+
+    private static let quietModeChain = [
+        "STStatusBarDataQuietModeEntry",
+        "STStatusBarDataBoolImageEntry",
+        "STStatusBarDataImageEntry",
+        "STStatusBarDataEntry",
+        "NSObject",
+    ]
+
+    private static let bluetoothChain = [
+        "STStatusBarDataBluetoothEntry",
+        "STStatusBarDataEntry",
+        "NSObject",
+    ]
+
     private static func classDef(_ name: String, _ chain: [String]) -> BPValue {
         .dict([
             ("$classname", .string(name)),
@@ -42,7 +93,220 @@ enum StatusBarArchive {
         ])
     }
 
-    /// Builds the hide-secondary archive (binary plist, deterministic bytes).
+    /// Builds the full beautify archive (binary plist) from a `StatusBarConfig`.
+    static func data(from config: StatusBarConfig) -> Data? {
+        var objects: [BPValue] = [.string("$null")]
+        func add(_ value: BPValue) -> Int {
+            objects.append(value)
+            return objects.count - 1
+        }
+
+        var dataPairs: [(String, BPValue)] = []
+        var rootPairs: [(String, BPValue)] = []
+        let rootIndex = add(.dict([]))
+        let dataIndex = add(.dict([]))
+        rootPairs.append(("statusBarData", .uid(dataIndex)))
+
+        var classCache: [String: Int] = [:]
+        func classUID(_ name: String, _ chain: [String]) -> BPValue {
+            if let existing = classCache[name] { return .uid(existing) }
+            let idx = add(classDef(name, chain))
+            classCache[name] = idx
+            return .uid(idx)
+        }
+
+        func addCellular(_ carrier: String?, bars: Int?, type: Int = 0) -> Int {
+            let clamped = max(0, min(5, bars ?? 4))
+            let clampedType = max(0, min(15, type))
+            let textRef: BPValue
+            if let carrier, !carrier.isEmpty {
+                textRef = .uid(add(.string(String(carrier.prefix(64)))))
+            } else {
+                textRef = .uid(0)
+            }
+            let pairs: [(String, BPValue)] = [
+                ("badgeString", .uid(0)),
+                ("callForwardingEnabled", .bool(false)),
+                ("crossfadeString", textRef),
+                ("displayRawValue", .int(0)),
+                ("displayValue", .int(clamped)),
+                ("enabled", .bool(true)),
+                ("isBootstrapCellular", .bool(false)),
+                ("lowDataModeActive", .bool(false)),
+                ("numberSharingState", .int(0)),
+                ("rawValue", .int(clamped)),
+                ("showsSOSWhenDisabled", .bool(false)),
+                ("sosAvailable", .bool(false)),
+                ("status", .int(5)),
+                ("string", textRef),
+                ("suffixString", .uid(0)),
+                ("type", .int(clampedType)),
+                ("wifiCallingEnabled", .bool(false)),
+                ("$class", classUID("STStatusBarDataCellularEntry", cellularChain)),
+            ]
+            return add(.dict(pairs))
+        }
+
+        func addStringEntry(_ text: String) -> Int {
+            let textIndex = add(.string(String(text.prefix(64))))
+            let pairs: [(String, BPValue)] = [
+                ("enabled", .bool(true)),
+                ("stringValue", .uid(textIndex)),
+                ("$class", classUID("STStatusBarDataStringEntry", stringChain)),
+            ]
+            return add(.dict(pairs))
+        }
+
+        func addBattery(_ percent: Int) -> Int {
+            let clamped = max(0, min(100, percent))
+            let pairs: [(String, BPValue)] = [
+                ("capacity", .int(clamped)),
+                ("detailString", .uid(0)),
+                ("enabled", .bool(true)),
+                ("prominentlyShowsDetailString", .int(0)),
+                ("saverModeActive", .int(0)),
+                ("state", .int(0)),
+                ("$class", classUID("STStatusBarDataBatteryEntry", batteryChain)),
+            ]
+            return add(.dict(pairs))
+        }
+
+        func addWifi(_ bars: Int) -> Int {
+            let clamped = max(0, min(3, bars))
+            let pairs: [(String, BPValue)] = [
+                ("displayRawValue", .int(0)),
+                ("displayValue", .int(clamped)),
+                ("enabled", .bool(true)),
+                ("lowDataModeActive", .bool(false)),
+                ("rawValue", .int(clamped)),
+                ("status", .int(5)),
+                ("string", .uid(0)),
+                ("type", .int(0)),
+                ("$class", classUID("STStatusBarDataWifiEntry", wifiChain)),
+            ]
+            return add(.dict(pairs))
+        }
+
+        func addDisabledEntry() -> Int {
+            let pairs: [(String, BPValue)] = [
+                ("enabled", .bool(false)),
+                ("$class", classUID("STStatusBarDataEntry", entryChain)),
+            ]
+            return add(.dict(pairs))
+        }
+
+        func addDisabledBoolEntry() -> Int {
+            let pairs: [(String, BPValue)] = [
+                ("boolValue", .bool(false)),
+                ("enabled", .bool(false)),
+                ("$class", classUID("STStatusBarDataBoolEntry", boolEntryChain)),
+            ]
+            return add(.dict(pairs))
+        }
+
+        func addDisabledLocationEntry() -> Int {
+            let pairs: [(String, BPValue)] = [
+                ("enabled", .bool(false)),
+                ("type", .int(0)),
+                ("$class", classUID("STStatusBarDataLocationEntry", locationChain)),
+            ]
+            return add(.dict(pairs))
+        }
+
+        func addDisabledQuietModeEntry() -> Int {
+            let pairs: [(String, BPValue)] = [
+                ("boolValue", .bool(false)),
+                ("enabled", .bool(false)),
+                ("focusName", .uid(0)),
+                ("imageName", .uid(0)),
+                ("$class", classUID("STStatusBarDataQuietModeEntry", quietModeChain)),
+            ]
+            return add(.dict(pairs))
+        }
+
+        func addDisabledBluetoothEntry() -> Int {
+            let pairs: [(String, BPValue)] = [
+                ("batteryEntry", .uid(0)),
+                ("enabled", .bool(false)),
+                ("state", .int(0)),
+                ("$class", classUID("STStatusBarDataBluetoothEntry", bluetoothChain)),
+            ]
+            return add(.dict(pairs))
+        }
+
+        let hasPrimaryCellular = (config.carrierOn && !config.carrier.isEmpty) || config.gsmOn
+        if hasPrimaryCellular {
+            let name = config.carrierOn ? config.carrier : nil
+            let bars = config.gsmOn ? config.gsmBars : nil
+            dataPairs.append(("cellularEntry", .uid(addCellular(name, bars: bars, type: config.cellularType))))
+        }
+        if (config.secondaryCarrierOn && !config.secondaryCarrier.isEmpty) || config.secondaryGsmOn {
+            let name = config.secondaryCarrierOn ? config.secondaryCarrier : nil
+            let bars = config.secondaryGsmOn ? config.secondaryGsmBars : nil
+            let secondaryType = hasPrimaryCellular ? 0 : config.cellularType
+            dataPairs.append(("secondaryCellularEntry", .uid(addCellular(name, bars: bars, type: secondaryType))))
+        }
+        if config.timeOn && !config.time.isEmpty {
+            let entryIdx = addStringEntry(config.time)
+            dataPairs.append(("timeEntry", .uid(entryIdx)))
+            dataPairs.append(("shortTimeEntry", .uid(entryIdx)))
+        }
+        if config.batteryOn {
+            dataPairs.append(("mainBatteryEntry", .uid(addBattery(config.battery))))
+        }
+        if config.wifiOn {
+            dataPairs.append(("wifiEntry", .uid(addWifi(config.wifiBars))))
+        }
+        if config.breadcrumbOn && !config.breadcrumb.isEmpty {
+            dataPairs.append(("backNavigationEntry", .uid(addStringEntry(config.breadcrumb))))
+        }
+        if config.hideVPN {
+            dataPairs.append(("vpnEntry", .uid(addDisabledEntry())))
+        }
+        if config.hideLocation {
+            dataPairs.append(("locationEntry", .uid(addDisabledLocationEntry())))
+        }
+        if config.hideRotationLock {
+            dataPairs.append(("rotationLockEntry", .uid(addDisabledEntry())))
+        }
+        if config.hideAlarm {
+            dataPairs.append(("alarmEntry", .uid(addDisabledEntry())))
+        }
+        if config.hideRingerSilence {
+            dataPairs.append(("ringerSilenceEntry", .uid(addDisabledBoolEntry())))
+        }
+        if config.hideQuietMode {
+            dataPairs.append(("quietModeEntry", .uid(addDisabledQuietModeEntry())))
+        }
+        if config.hideBluetooth {
+            dataPairs.append(("bluetoothEntry", .uid(addDisabledBluetoothEntry())))
+        }
+
+        dataPairs.append(("$class", classUID("STStatusBarData", ["STStatusBarData", "NSObject"])))
+        objects[dataIndex] = .dict(dataPairs)
+
+        let setClass = classUID("NSSet", ["NSSet", "NSObject"])
+        rootPairs.append(("suppressedBackgroundActivityIdentifiers",
+                          .uid(add(.dict([
+                            ("$class", setClass),
+                            ("NS.objects", .array([])),
+                          ])))))
+        rootPairs.append(("$class", classUID(
+            "_SBSystemStatusStatusBarOverridesArchiveRecord",
+            ["_SBSystemStatusStatusBarOverridesArchiveRecord", "NSObject"])))
+        objects[rootIndex] = .dict(rootPairs)
+
+        let archive = BPValue.dict([
+            ("$archiver", .string("NSKeyedArchiver")),
+            ("$version", .int(100000)),
+            ("$top", .dict([("root", .uid(rootIndex))])),
+            ("$objects", .array(objects)),
+        ])
+        let encoded = BinaryPlist.encode(archive)
+        return encoded.isEmpty ? nil : encoded
+    }
+
+    /// 旧版单功能：NOSTATUS 形态隐藏副卡（整份替换，其余条目透传实时数据）。
     static func hideSecondaryData() -> Data {
         var objects: [BPValue] = [.string("$null")]
         func add(_ value: BPValue) -> Int {

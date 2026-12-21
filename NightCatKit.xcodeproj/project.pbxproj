@@ -10,6 +10,9 @@
 		NC000000000000000000000003B /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000003 /* RootView.swift */; };
 		NC000000000000000000000004B /* LogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000004 /* LogStore.swift */; };
 		NC000000000000000000000005B /* SignalTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000005 /* SignalTab.swift */; };
+		NC000000000000000000000051B /* StatusBarConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000051 /* StatusBarConfig.swift */; };
+		NC000000000000000000000052B /* BeautifyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000052 /* BeautifyView.swift */; };
+		NC000000000000000000000053B /* SystemSounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000053 /* SystemSounds.swift */; };
 		NC000000000000000000000006B /* SecondStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000006 /* SecondStore.swift */; };
 		NC000000000000000000000007B /* StatusBarArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000007 /* StatusBarArchive.swift */; };
 		NC000000000000000000000008B /* BinaryPlist.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000008 /* BinaryPlist.swift */; };
@@ -54,6 +57,9 @@
 		NC000000000000000000000003 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		NC000000000000000000000004 /* LogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogStore.swift; sourceTree = "<group>"; };
 		NC000000000000000000000005 /* SignalTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalTab.swift; sourceTree = "<group>"; };
+		NC000000000000000000000051 /* StatusBarConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarConfig.swift; sourceTree = "<group>"; };
+		NC000000000000000000000052 /* BeautifyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeautifyView.swift; sourceTree = "<group>"; };
+		NC000000000000000000000053 /* SystemSounds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemSounds.swift; sourceTree = "<group>"; };
 		NC000000000000000000000006 /* SecondStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecondStore.swift; sourceTree = "<group>"; };
 		NC000000000000000000000007 /* StatusBarArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarArchive.swift; sourceTree = "<group>"; };
 		NC000000000000000000000008 /* BinaryPlist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BinaryPlist.swift; sourceTree = "<group>"; };
@@ -177,6 +183,8 @@
 				NC000000000000000000000007 /* StatusBarArchive.swift */,
 				NC000000000000000000000008 /* BinaryPlist.swift */,
 				NC000000000000000000000009 /* NeoSpringView.swift */,
+				NC000000000000000000000051 /* StatusBarConfig.swift */,
+				NC000000000000000000000052 /* BeautifyView.swift */,
 			);
 			path = Signal;
 			sourceTree = "<group>";
@@ -194,6 +202,7 @@
 				NC000000000000000000000011 /* FilePicker.swift */,
 				NC000000000000000000000012 /* Localization.swift */,
 				NC000000000000000000000013 /* Support.swift */,
+				NC000000000000000000000053 /* SystemSounds.swift */,
 			);
 			path = Sound;
 			sourceTree = "<group>";
@@ -326,6 +335,9 @@
 				NC000000000000000000000003B /* RootView.swift in Sources */,
 				NC000000000000000000000004B /* LogStore.swift in Sources */,
 				NC000000000000000000000005B /* SignalTab.swift in Sources */,
+				NC000000000000000000000051B /* StatusBarConfig.swift in Sources */,
+				NC000000000000000000000052B /* BeautifyView.swift in Sources */,
+				NC000000000000000000000053B /* SystemSounds.swift in Sources */,
 				NC000000000000000000000006B /* SecondStore.swift in Sources */,
 				NC000000000000000000000007B /* StatusBarArchive.swift in Sources */,
 				NC000000000000000000000008B /* BinaryPlist.swift in Sources */,
@@ -423,7 +435,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NightCatKit/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "夜猫工具箱";
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nightcat.kit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -442,7 +454,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NightCatKit/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "夜猫工具箱";
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nightcat.kit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

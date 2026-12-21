@@ -48,6 +48,62 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var microJitter = true
     @Published var antiSnapback = true        // 抗回弹（持续补帧）
 
+    // 收藏坐标
+    @Published private(set) var favorites: [LocationFavorite] = []
+
+    struct LocationFavorite: Codable, Equatable {
+        var name: String
+        var latitude: String
+        var longitude: String
+        var gcj02: Bool
+    }
+
+    private static let favoritesKey = "nightcat.location.favorites.v1"
+
+    private func loadFavorites() {
+        guard let data = UserDefaults.standard.data(forKey: Self.favoritesKey),
+              let saved = try? JSONDecoder().decode([LocationFavorite].self, from: data) else { return }
+        favorites = saved
+    }
+
+    private func saveFavorites() {
+        if let data = try? JSONEncoder().encode(favorites) {
+            UserDefaults.standard.set(data, forKey: Self.favoritesKey)
+        }
+    }
+
+    /// 把当前（定点模式表单里的）坐标存入收藏；重名自动加序号。
+    func addFavorite(name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalName = trimmed.isEmpty
+            ? String(format: "%.5f, %.5f", Double(latitude) ?? 0, Double(longitude) ?? 0)
+            : trimmed
+        var n = finalName
+        var i = 2
+        while favorites.contains(where: { $0.name == n }) {
+            n = "\(finalName) \(i)"
+            i += 1
+        }
+        favorites.append(LocationFavorite(name: n, latitude: latitude,
+                                          longitude: longitude, gcj02: gcj02Input))
+        saveFavorites()
+        LogStore.shared.append("[reloc] 已收藏坐标：\(n)")
+    }
+
+    func removeFavorite(_ fav: LocationFavorite) {
+        favorites.removeAll { $0.name == fav.name }
+        saveFavorites()
+    }
+
+    /// 应用收藏：填回定点表单并切到定点模式。
+    func applyFavorite(_ fav: LocationFavorite) {
+        mode = .fixed
+        latitude = fav.latitude
+        longitude = fav.longitude
+        gcj02Input = fav.gcj02
+        LogStore.shared.append("[reloc] 已应用收藏：\(fav.name)")
+    }
+
     private let link = IAP2Link()
     private let locationManager = CLLocationManager()
     private var injectTimer: Timer?
@@ -63,6 +119,7 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
         locationManager.allowsBackgroundLocationUpdates = true
         locationManager.pausesLocationUpdatesAutomatically = false
+        loadFavorites()
     }
 
     // MARK: - 生命周期

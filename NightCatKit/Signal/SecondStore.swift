@@ -236,6 +236,31 @@ final class SecondStore: ObservableObject {
         }
     }
 
+    /// 写入完整美化档案（状态栏美化）。整份替换：未开启的条目缺席透传实时数据。
+    func applyBeautify(_ config: StatusBarConfig) throws {
+        guard config.hasAnyArchiveOverride else {
+            throw SecondError.io("没有开启任何美化项")
+        }
+        guard let data = StatusBarArchive.data(from: config), !data.isEmpty else {
+            throw SecondError.io("无法构建 StatusBarOverrides.archive")
+        }
+        try run("beautify") {
+            try ensureBackupDir()
+            if !fm.fileExists(atPath: StatusBarArchive.backupPath),
+               let original = readFile(StatusBarArchive.path) {
+                try writeFile(StatusBarArchive.backupPath, original, create: true)
+                log.append("[backup] 原档案已备份到 .hidesecond/StatusBarOverrides.archive.orig")
+            }
+            try writeFile(StatusBarArchive.path, data, create: true)
+            // 读回校验
+            guard let readback = readFile(StatusBarArchive.path), readback == data else {
+                throw SecondError.io("写后读校验失败：StatusBarOverrides.archive")
+            }
+            writeState(StateFile(action: "beautify", date: Date()))
+            log.append("[write] 美化档案已写入并校验（\(data.count)B）")
+        }
+    }
+
     /// Restores the original state: writes back the in-place backup, or
     /// removes the archive when there never was one.
     func restore() throws {

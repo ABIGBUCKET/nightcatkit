@@ -51,16 +51,23 @@ final class WeChatModel: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle
+    private var currentApp: LaunchArtworkApp?
 
-    func resolve(force: Bool = false) {
-        if case .ready = phase, !force { return }
-        if case .resolving = phase { return }
+    func reset() {
+        phase = .idle
+        currentApp = nil
+    }
+
+    /// 解析目标 App 的数据容器（提示音引擎按 App 泛化，默认微信）。
+    func resolveApp(_ app: LaunchArtworkApp, force: Bool = false) {
+        if currentApp == app, case .ready = phase, !force { return }
+        if currentApp == app, case .resolving = phase { return }
+        currentApp = app
         #if targetEnvironment(simulator)
         phase = .failed(text: "模拟器上无法访问设备数据。")
         #else
         phase = .resolving
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let app = SoundApps.wechat
             let path = GXCustomizationAccess.resolveDataContainer(for: app.id)
             var groupCount = 0
             if path != nil {
@@ -71,11 +78,11 @@ final class WeChatModel: ObservableObject {
                 guard let self else { return }
                 if let path {
                     self.phase = .ready(path: path, groups: groupCount)
-                    LogStore.shared.append("[ok] 微信数据容器：\(path)")
+                    LogStore.shared.append("[ok] \(app.name) 数据容器：\(path)")
                     LogStore.shared.append("[ok] App Group：\(groupCount) 个")
                 } else {
-                    self.phase = .failed(text: "未能定位微信数据容器。请确认微信已安装，且系统版本在 iOS 27.0–27.3b1 范围内，然后重试。")
-                    LogStore.shared.append("[err] 微信容器解析失败")
+                    self.phase = .failed(text: "未能定位 \(app.name) 数据容器。请确认已安装，且系统版本在 iOS 27.0–27.3b1 范围内，然后重试。")
+                    LogStore.shared.append("[err] \(app.name) 容器解析失败")
                 }
             }
         }

@@ -11,6 +11,8 @@ struct LocationTabView: View {
     @StateObject private var store = LocationStore()
     @ObservedObject private var log = LogStore.shared
     @State private var showGPXPicker = false
+    @State private var showFavoriteNameAlert = false
+    @State private var favoriteName = ""
 
     var body: some View {
         NavigationStack {
@@ -18,6 +20,7 @@ struct LocationTabView: View {
                 statusSection
                 modeSection
                 parameterSection
+                favoritesSection
                 routeSection
                 settingsSection
                 controlSection
@@ -25,6 +28,16 @@ struct LocationTabView: View {
                 noteSection
             }
             .navigationTitle("虚拟定位")
+            .alert("收藏当前坐标", isPresented: $showFavoriteNameAlert) {
+                TextField("名称（可留空自动取坐标）", text: $favoriteName)
+                Button("收藏") {
+                    store.addFavorite(name: favoriteName)
+                    favoriteName = ""
+                }
+                Button("取消", role: .cancel) { favoriteName = "" }
+            } message: {
+                Text("收藏定点表单里当前的经纬度。")
+            }
             .fileImporter(isPresented: $showGPXPicker,
                           allowedContentTypes: [UTType.xml, UTType("com.topografix.gpx")].compactMap { $0 },
                           allowsMultipleSelection: false) { result in
@@ -92,6 +105,37 @@ struct LocationTabView: View {
                 }
                 Toggle("到终点后循环", isOn: $store.loopRoute)
             }
+        }
+    }
+
+    private var favoritesSection: some View {
+        Section {
+            ForEach(store.favorites, id: \.name) { fav in
+                Button {
+                    store.applyFavorite(fav)
+                } label: {
+                    HStack {
+                        Image(systemName: "mappin.and.ellipse")
+                            .foregroundStyle(Color.orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(fav.name).foregroundStyle(Color.primary)
+                            Text("\(fav.latitude), \(fav.longitude)\(fav.gcj02 ? "（GCJ-02）" : "")")
+                                .font(.caption2).foregroundStyle(Color.secondary)
+                        }
+                    }
+                }
+            }
+            .onDelete { indexSet in
+                for index in indexSet { store.removeFavorite(store.favorites[index]) }
+            }
+            Button {
+                showFavoriteNameAlert = true
+            } label: {
+                Label("收藏当前坐标", systemImage: "star")
+            }
+            .disabled(store.mode != .fixed)
+        } footer: {
+            Text("点按条目应用并切到定点模式；左滑删除；收藏的是定点表单里当前的经纬度。")
         }
     }
 

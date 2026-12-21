@@ -18,11 +18,12 @@ struct SignalTabView: View {
         NavigationStack {
             List {
                 statusSection
+                beautifySection
                 actionSection
                 logSection
                 riskSection
             }
-            .navigationTitle("隐藏副卡")
+            .navigationTitle("状态栏")
             .onAppear { Task.detached { store.refresh() } }
             .refreshable { store.refresh() }
             .sheet(isPresented: $showRespring) { NeoSpringView() }
@@ -57,6 +58,18 @@ struct SignalTabView: View {
             if store.status.appliedDate != nil {
                 statusRow("上次操作", "\(dateText(store.status.appliedDate))", ok: true)
             }
+        }
+    }
+
+    private var beautifySection: some View {
+        Section("状态栏美化") {
+            NavigationLink {
+                BeautifyView()
+            } label: {
+                Label("美化编辑器", systemImage: "sparkles")
+            }
+        } footer: {
+            Text("运营商名 / 信号格数 / 时间 / 电量 / Wi-Fi / 隐藏图标，写完注销生效。")
         }
     }
 
