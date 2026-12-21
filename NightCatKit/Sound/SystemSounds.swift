@@ -164,7 +164,7 @@ final class RingtonesModel: ObservableObject {
                     guard FileManager.default.fileExists(atPath: dir) else { return [] }
                     let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
                     return names
-                        .filter { !$0.hasPrefix(".") && (name as NSString).pathExtension.lowercased() == "m4r" }
+                        .filter { !$0.hasPrefix(".") && ($0 as NSString).pathExtension.lowercased() == "m4r" }
                         .compactMap { name in
                             let path = dir + "/" + name
                             guard let st = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
