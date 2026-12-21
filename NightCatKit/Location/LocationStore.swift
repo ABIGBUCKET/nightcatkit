@@ -217,7 +217,7 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
                 if let real = realLocation {
                     joystickPosition = real.coordinate
                 } else if let lat = Double(latitude), let lon = Double(longitude) {
-                    var c = (lat, lon)
+                    var c: (lat: Double, lon: Double) = (lat, lon)
                     if gcj02Input { c = GCJ02.toWGS84(lat: lat, lon: lon) }
                     joystickPosition = CLLocationCoordinate2D(latitude: c.lat, longitude: c.lon)
                 } else {
