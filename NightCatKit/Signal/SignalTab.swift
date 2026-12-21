@@ -91,6 +91,15 @@ struct SignalTabView: View {
             .disabled(store.busy || !store.status.osSupported)
 
             Button {
+                doHide(disabled: true)
+            } label: {
+                Label("隐藏副卡信号（备用形态）", systemImage: "eye.slash")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(store.busy || !store.status.osSupported)
+
+            Button {
                 doRestore()
             } label: {
                 Label("恢复原生", systemImage: "arrow.uturn.backward.circle.fill")
@@ -106,10 +115,18 @@ struct SignalTabView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+
+            Button {
+                doExportDiagnostics()
+            } label: {
+                Label("导出覆盖档案（诊断）", systemImage: "stethoscope")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
         } header: {
             Text("操作")
         } footer: {
-            Text("写入 / 恢复后必须注销（或重启）才生效：SpringBoard 只在启动时读取一次覆盖档案。")
+            Text("写入 / 恢复后必须注销（或重启）才生效：SpringBoard 只在启动时读取一次覆盖档案。若主形态无效，可试备用形态（enabled=false）后再次注销。")
         }
     }
 
@@ -143,18 +160,28 @@ struct SignalTabView: View {
         return f.string(from: date)
     }
 
-    private func doHide() {
+    private func doHide(disabled: Bool = false) {
         DispatchQueue.global().async {
             do {
-                try store.hide()
+                try store.hide(disabled: disabled)
                 store.refresh()
                 DispatchQueue.main.async {
-                    alert = AlertMessage(title: "已写入", text: "副卡隐藏档案已写入。点「注销」刷新 SpringBoard 后生效。")
+                    alert = AlertMessage(title: "已写入", text: "副卡隐藏档案已写入并校验（\(disabled ? "备用 disabled 形态" : "NOSTATUS 形态")）。点「注销」刷新 SpringBoard 后生效。")
                 }
             } catch {
                 DispatchQueue.main.async {
                     alert = AlertMessage(title: "失败", text: error.localizedDescription)
                 }
+            }
+        }
+    }
+
+    private func doExportDiagnostics() {
+        DispatchQueue.global().async {
+            let text = store.exportDiagnostics()
+            DispatchQueue.main.async {
+                UIPasteboard.general.string = text
+                alert = AlertMessage(title: "诊断已复制", text: "覆盖档案诊断信息已复制到剪贴板，粘贴发给夜猫即可。")
             }
         }
     }

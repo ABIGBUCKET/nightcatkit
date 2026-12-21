@@ -307,7 +307,10 @@ enum StatusBarArchive {
     }
 
     /// 旧版单功能：NOSTATUS 形态隐藏副卡（整份替换，其余条目透传实时数据）。
-    static func hideSecondaryData() -> Data {
+    /// - NOSTATUS（enabled=true 其余全缺省）：HideSecond 研究形态。
+    /// - disabled（enabled=false）：与美化里 hideVPN 同款"条目禁用"模式，
+    ///   在 iOS 27 上验证过能让图标消失；作为 NOSTATUS 无效时的备用形态。
+    static func hideSecondaryData(disabled: Bool = false) -> Data {
         var objects: [BPValue] = [.string("$null")]
         func add(_ value: BPValue) -> Int {
             objects.append(value)
@@ -325,11 +328,11 @@ enum StatusBarArchive {
         let rootIndex = add(.dict([]))
         let dataIndex = add(.dict([]))
 
-        // The hide entry: enabled=true, everything else omitted. Decoding an
-        // omitted key yields nil string / 0 displayValue / 0 status, which
+        // The hide entry: enabled flag only, everything else omitted. Decoding
+        // an omitted key yields nil string / 0 displayValue / 0 status, which
         // SpringBoard renders as "no secondary cellular item at all".
         let hideEntry = add(.dict([
-            ("enabled", .bool(true)),
+            ("enabled", .bool(!disabled)),
             ("$class", classUID("STStatusBarDataCellularEntry", cellularChain)),
         ]))
 

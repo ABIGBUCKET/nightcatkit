@@ -240,8 +240,9 @@ final class SecondStore: ObservableObject {
 
     /// Writes the hide profile. Replaces the whole archive — any previous
     /// overrides (from Facet / Nugget / other tools) are backed up first.
-    func hide() throws {
-        try run("hide") {
+    /// `disabled` writes the enabled=false fallback shape instead of NOSTATUS.
+    func hide(disabled: Bool = false) throws {
+        try run(disabled ? "hide(disabled)" : "hide") {
             try ensureBackupDir()
             // Back up the original archive once (do not overwrite an existing
             // backup with an already-modified archive).
@@ -250,9 +251,14 @@ final class SecondStore: ObservableObject {
                 try writeFile(StatusBarArchive.backupPath, original, create: true)
                 log.append("[backup] 原档案已备份到 .hidesecond/StatusBarOverrides.archive.orig")
             }
-            try writeFile(StatusBarArchive.path, StatusBarArchive.hideSecondaryData(), create: true)
-            writeState(StateFile(action: "hide", date: Date()))
-            log.append("[write] 副卡隐藏档案已写入 StatusBarOverrides.archive（整份替换）")
+            let payload = StatusBarArchive.hideSecondaryData(disabled: disabled)
+            try writeFile(StatusBarArchive.path, payload, create: true)
+            // 读回校验：确认字节确实落盘（写失败时立刻暴露，不再无声回实时）
+            guard let readback = readFile(StatusBarArchive.path), readback == payload else {
+                throw SecondError.io("写后读校验失败：StatusBarOverrides.archive")
+            }
+            writeState(StateFile(action: disabled ? "hide-disabled" : "hide", date: Date()))
+            log.append("[write] 副卡隐藏档案已写入并校验（\(payload.count)B，\(disabled ? "disabled 形态" : "NOSTATUS 形态")）")
         }
     }
 
@@ -314,5 +320,60 @@ final class SecondStore: ObservableObject {
             throw error
         }
         log.append("[done] \(action) 完成，注销后生效")
+    }
+
+    // MARK: - 诊断导出
+
+    /// 把磁盘上的覆盖档案现状打包成文本（进剪贴板，远程判读用）：
+    /// 主档案大小/mtime/解析出的副卡条目形态/hex 头部、备份档案、state.json。
+    func exportDiagnostics() -> String {
+        var out = "NC-DIAG-BEGIN\n"
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let mtime = { (tv: time_t) in f.string(from: Date(timeIntervalSince1970: TimeInterval(tv))) }
+        out += "now: \(f.string(from: Date()))\n"
+        guard let (handle, _) = try? acquireSpringBoardAccess() else {
+            out += "escape: ACQUIRE FAILED\nNC-DIAG-END"
+            return out
+        }
+        defer { worse_query_release(handle) }
+
+        var st = stat()
+        if lstat(StatusBarArchive.path, &st) == 0 {
+            out += "main: size=\(st.st_size) mtime=\(mtime(st.st_mtimespec.tv_sec)) mode=\(String(st.st_mode & 0o7777, radix: 8))\n"
+            if let data = readFile(StatusBarArchive.path) {
+                let nostatus = StatusBarArchive.hideSecondaryData()
+                let disabled = StatusBarArchive.hideSecondaryData(disabled: true)
+                let parsed = StatusBarArchive.secondaryState(from: data)
+                var shape = "unparseable"
+                if data == nostatus { shape = "NOSTATUS(ours)" }
+                else if data == disabled { shape = "DISABLED(ours)" }
+                else if let p = parsed { shape = "other: entry=\(p.entryPresent) enabled=\(p.enabled) name=\(p.name ?? "-")" }
+                out += "mainShape: \(shape)\n"
+                out += "mainHex0_192: \(data.prefix(192).map { String(format: "%02x", $0) }.joined())\n"
+            } else {
+                out += "mainData: READ FAILED\n"
+            }
+        } else {
+            out += "main: MISSING\n"
+        }
+
+        if lstat(StatusBarArchive.backupPath, &st) == 0 {
+            out += "backup: size=\(st.st_size) mtime=\(mtime(st.st_mtimespec.tv_sec))\n"
+            if let data = readFile(StatusBarArchive.backupPath) {
+                let parsed = StatusBarArchive.secondaryState(from: data)
+                out += "backupState: \(parsed.map { "entry=\($0.entryPresent) enabled=\($0.enabled) name=\($0.name ?? "-")" } ?? "unparseable")\n"
+            }
+        } else {
+            out += "backup: MISSING\n"
+        }
+
+        if let s = readState() {
+            out += "stateJson: action=\(s.action) date=\(f.string(from: s.date))\n"
+        } else {
+            out += "stateJson: none\n"
+        }
+        out += "NC-DIAG-END"
+        return out
     }
 }
