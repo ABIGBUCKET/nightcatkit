@@ -366,8 +366,10 @@ enum StatusBarArchive {
         var entryPresent = false
         var enabled = false
         var name: String?
-        /// True when the bytes on disk are byte-identical to this app's hide profile.
+        /// True when the archive is our hide profile (byte-identical, or the
+        /// NOSTATUS shape recognized semantically after a system rewrite).
         var isOurHideProfile = false
+        var note: String?
     }
 
     /// Decodes an existing archive far enough to report the secondary entry.
@@ -392,7 +394,18 @@ enum StatusBarArchive {
             state.enabled = secondary.enabled
             state.name = secondary.name
         }
-        state.isOurHideProfile = (data == hideSecondaryData())
+        // Byte-identical to the current hide profile, OR semantically ours:
+        // a secondary entry that is enabled with no carrier name is exactly
+        // what our NOSTATUS hide profile decodes to. SpringBoard may rewrite
+        // the archive after respring (normalizing object layout), and hide
+        // profiles written by earlier versions differ byte-wise — the byte
+        // compare alone would then falsely report "覆盖来自其他工具".
+        let byteIdentical = (data == hideSecondaryData())
+        state.isOurHideProfile = byteIdentical ||
+            (state.entryPresent && state.enabled && state.name == nil)
+        if !byteIdentical && state.isOurHideProfile {
+            state.note = "隐藏形态（语义判定，档案可能已被系统重排）"
+        }
         return state
     }
 

@@ -41,6 +41,7 @@ final class AdLockStore: ObservableObject {
     @Published private(set) var escapeUsable = false
     @Published private(set) var scannedContainers = 0
     @Published private(set) var lastScanError: String?
+    @Published private(set) var progressText = ""
     @Published var lockRiskyTargets = UserDefaults.standard.bool(forKey: AdLockStore.riskyUnlockKey) {
         didSet { UserDefaults.standard.set(lockRiskyTargets, forKey: Self.riskyUnlockKey) }
     }
@@ -65,33 +66,49 @@ final class AdLockStore: ObservableObject {
 
     // MARK: - 扫描
 
+    /// 扫描引擎：直接枚举 /var/mobile 下的数据容器与 AppGroup 容器目录，
+    /// 逐容器用 hotd0g 通道获取权限后按 AdRules 特征表检查。
+    /// 不再依赖 LaunchServices csstore 解码（那个引擎对大库易超时/漏 App），
+    /// 全部已安装 App 的容器都会被扫到。
     func scan() {
         guard !busy else { return }
         busy = true
         lastScanError = nil
+        progressText = "枚举容器目录…"
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             var hits: [AdHit] = []
             var containers = 0
             var usable = false
+            var skipped = 0
             var scanError: String?
 
             do {
-                let database = GXLaunchServicesDatabase.applications(true) as? [String: [AnyHashable: Any]] ?? [:]
-                for (bundleID, record) in database {
-                    let name = (record["name"] as? String) ?? bundleID
-                    if let container = record["container"] as? String {
-                        containers += 1
-                        self.scanContainer(path: container, kind: "App", id: bundleID, name: name,
-                                           into: &hits, usable: &usable)
+                // 显示名映射（仅用已缓存的 LS 数据，失败不影响扫描）。
+                var names: [String: String] = [:]
+                if let database = try? GXLaunchServicesDatabase.applications(false) as? [String: [AnyHashable: Any]] {
+                    for (bundleID, record) in database {
+                        if let n = record["name"] as? String { names[bundleID] = n }
                     }
-                    if let groups = record["groups"] as? [String: String] {
-                        for (groupID, path) in groups {
-                            containers += 1
-                            self.scanContainer(path: path, kind: "AppGroup", id: groupID,
-                                               name: "\(name) · \(groupID.suffix(12))",
-                                               into: &hits, usable: &usable)
+                }
+
+                let roots: [(String, String)] = [
+                    ("/private/var/mobile/Containers/Data/Application", "App"),
+                    ("/private/var/mobile/Containers/Shared/AppGroup", "AppGroup"),
+                ]
+                for (root, kind) in roots {
+                    let entries = Self.listDir(root)
+                    for uuid in entries {
+                        let path = root + "/" + uuid
+                        // 容器身份来自 metadata plist（MCContainerBundleID）。
+                        let id = Self.containerIdentity(path) ?? uuid
+                        let name = kind == "AppGroup" ? (names[id] ?? id) : (names[id] ?? id)
+                        containers += 1
+                        if containers % 20 == 0 {
+                            self.progressText = "已扫描 \(containers) 个容器…"
                         }
+                        self.scanContainer(path: path, kind: kind, id: id, name: name,
+                                           into: &hits, usable: &usable, skipped: &skipped)
                     }
                 }
             } catch {
@@ -103,17 +120,47 @@ final class AdLockStore: ObservableObject {
                 self.scannedContainers = containers
                 self.escapeUsable = usable
                 self.busy = false
-                self.log.append("[adlock] 扫描完成：\(containers) 个容器，命中 \(hits.count) 项")
+                self.progressText = ""
+                self.log.append("[adlock] 扫描完成：\(containers) 个容器（\(skipped) 个无权限跳过），命中 \(hits.count) 项")
                 if let scanError { self.lastScanError = scanError }
             }
         }
     }
 
+    private static func listDir(_ dir: String) -> [String] {
+        guard let dh = opendir(dir) else { return [] }
+        defer { closedir(dh) }
+        var out: [String] = []
+        while let entry = readdir(dh) {
+            let name = withUnsafeBytes(of: entry.pointee.d_name) {
+                String(cString: $0.bindMemory(to: CChar.self).baseAddress!)
+            }
+            if name == "." || name == ".." { continue }
+            var st = stat()
+            if lstat(dir + "/" + name, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR {
+                out.append(name)
+            }
+        }
+        return out
+    }
+
+    /// 读取容器 metadata plist 的 MCContainerBundleID（App 数据容器 = bundleID，
+    /// AppGroup 容器 = group ID）。读不到就返回 nil（用 UUID 兜底）。
+    private static func containerIdentity(_ container: String) -> String? {
+        let meta = container + "/.com.apple.mobile_container_manager.metadata.plist"
+        guard let data = NSData(contentsOfFile: meta) as Data?,
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)
+              as? [String: Any],
+              let id = plist["MCContainerBundleID"] as? String
+        else { return nil }
+        return id
+    }
+
     private func scanContainer(path: String, kind: String, id: String, name: String,
-                               into hits: inout [AdHit], usable: inout Bool) {
+                               into hits: inout [AdHit], usable: inout Bool, skipped: inout Int) {
         let lease = GXCustomizationAccess.acquirePath(path)
         guard lease >= 0 else {
-            log.append("[adlock] 跳过容器（无权限）：\(name)")
+            skipped += 1
             return
         }
         defer { worse_query_release(lease) }

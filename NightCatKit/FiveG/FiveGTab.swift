@@ -63,23 +63,39 @@ struct FiveGTabView: View {
     // MARK: - 状态卡
 
     private var statusSection: some View {
-        Section("状态") {
+        Section {
             LabeledRow("系统版本", store.status.osSupported ? "iOS 27+ ✔" : "不支持（需 iOS 27+）",
                        ok: store.status.osSupported)
             LabeledRow("沙盒逃逸", store.status.escapeUsable ? "可用 ✔" : "不可用",
                        ok: store.status.escapeUsable)
             LabeledRow("Overlay 目录", store.status.overlayReachable
-                       ? "可达（权限 \(store.status.dirMode)）" : "不可达",
+                       ? "可达 ✔" : "不可达",
                        ok: store.status.overlayReachable)
-            LabeledRow("权限锁", store.status.dirLocked ? "已锁定 \(store.status.dirMode)" : "未锁定",
-                       ok: true)
-            LabeledRow("备份份数", "\(store.status.backupCount)", ok: true)
-            if !store.status.detectedPLMNs.isEmpty {
-                LabeledRow("检测到 PLMN", store.status.detectedPLMNs.joined(separator: " / "), ok: true)
+            NavigationLink("高级信息（权限锁 / 备份 / PLMN / App Group）") {
+                List {
+                    Section("Overlay") {
+                        LabeledRow("权限锁", store.status.dirLocked ? "已锁定 \(store.status.dirMode)" : "未锁定", ok: true)
+                        LabeledRow("备份份数", "\(store.status.backupCount)", ok: true)
+                    }
+                    if !store.status.detectedPLMNs.isEmpty {
+                        Section("检测到 PLMN") {
+                            ForEach(store.status.detectedPLMNs, id: \.self) { p in
+                                Text(p)
+                            }
+                        }
+                    }
+                    if !store.status.groups.isEmpty {
+                        Section("App Group") {
+                            ForEach(store.status.groups, id: \.self) { g in
+                                Text(g)
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("高级信息")
             }
-            if !store.status.groups.isEmpty {
-                LabeledRow("App Group", store.status.groups.joined(separator: ", "), ok: true)
-            }
+        } header: {
+            Text("状态")
         }
     }
 
@@ -87,20 +103,21 @@ struct FiveGTabView: View {
 
     private var plmnSection: some View {
         Section {
-            TextField("PLMN（MCC+MNC，如 46001）", text: $plmn)
-                .keyboardType(.numberPad)
-                .autocorrectionDisabled()
-            Picker("常用预设", selection: $plmn) {
-                Text("自定义").tag("")
+            Picker("运营商", selection: $plmn) {
                 ForEach(OverlayKeys.commonPLMNs, id: \.plmn) { p in
                     Text(p.label).tag(p.plmn)
                 }
             }
+            if !OverlayKeys.commonPLMNs.contains(where: { $0.plmn == plmn }) {
+                TextField("自定义运营商代码（如 46001）", text: $plmn)
+                    .keyboardType(.numberPad)
+                    .autocorrectionDisabled()
+            }
             ForEach(store.status.detectedPLMNs, id: \.self) { p in
-                Button("使用检测到的 \(p)") { plmn = p }
+                Button("使用手机当前检测到的：\(p)") { plmn = p }
             }
             HStack {
-                Button("扫描 Overlay") { store.refresh(plmn: plmn) }
+                Button("扫描 Overlay 文件") { store.refresh(plmn: plmn) }
                     .disabled(store.busy)
                 Spacer()
                 if store.busy { ProgressView() }
@@ -117,9 +134,9 @@ struct FiveGTabView: View {
                     .font(.footnote)
             }
         } header: {
-            Text("卡槽 / PLMN")
+            Text("第 1 步 · 选择运营商，扫描文件")
         } footer: {
-            Text("主号与 QPE eSIM 各有 PLMN。填 eSIM（空号）模拟的 PLMN；Scan 后勾选要改的 overlay 文件，一般全选。")
+            Text("先用预设选运营商（46001 = 中国联通），点「扫描 Overlay 文件」列出可改的文件并勾选（一般全选）。eSIM 副卡请点「使用手机当前检测到的」最保险。")
         }
     }
 
@@ -156,14 +173,14 @@ struct FiveGTabView: View {
                 }
             }
         } header: {
-            Text("特征开关（关闭 = 删除对应键，回到运营商默认）")
+            Text("第 2 步 · 选择要开启的功能")
         }
     }
 
     // MARK: - 操作
 
     private var actionSection: some View {
-        Section("操作") {
+        Section {
             Button {
                 tryRun {
                     try store.apply(options: CarrierOptions(
@@ -174,7 +191,7 @@ struct FiveGTabView: View {
                     showRebootTip = true
                 }
             } label: {
-                Text("应用更改（写入所选 overlay）").frame(maxWidth: .infinity).bold()
+                Text("应用更改（写入所选文件）").frame(maxWidth: .infinity).bold()
             }
             .disabled(store.busy || !store.status.escapeUsable)
 
@@ -183,6 +200,10 @@ struct FiveGTabView: View {
 
             Button(confirmLockText) { confirmLock = !store.status.dirLocked }
                 .disabled(store.busy || !store.status.overlayReachable)
+        } header: {
+            Text("第 3 步 · 写入与恢复")
+        } footer: {
+            Text("写入后必须重启手机才生效；「锁定权限」可防止重启后配置被系统重写。")
         }
     }
 
@@ -193,16 +214,7 @@ struct FiveGTabView: View {
     // MARK: - 日志与说明
 
     private var logSection: some View {
-        Section("日志") {
-            if log.lines.isEmpty {
-                Text("暂无日志").foregroundColor(.secondary).font(.footnote)
-            } else {
-                ForEach(Array(log.lines.suffix(40).enumerated().reversed()), id: \.offset) { _, line in
-                    Text(line).font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(.secondary)
-                }
-            }
-        }
+        LogSection(header: "日志")
     }
 
     private var noteSection: some View {

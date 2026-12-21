@@ -65,8 +65,10 @@ struct AdLockTabView: View {
         } footer: {
             if let err = store.lastScanError {
                 Text("扫描错误：\(err)").foregroundStyle(.red)
+            } else if store.busy {
+                Text(store.progressText.isEmpty ? "正在扫描…" : store.progressText)
             } else {
-                Text("首次扫描会用 csstore 快速映射引擎枚举全部 App / AppGroup 容器，约几秒到几十秒。")
+                Text("扫描会枚举全部 App / AppGroup 数据容器（约 300+ 个），需要一两分钟，请耐心等待。")
             }
         }
     }
@@ -116,6 +118,8 @@ struct AdLockTabView: View {
                     Text(hit.rule.isConfig ? "配置文件 → 截断 0 字节 + 0444" : "目录 → 清空 + 0555 + 哨兵")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
+                Text("恢复 = 解除只读权限（已清空的内容由 App 自行重建；重启 App 后生效）")
+                    .font(.caption2).foregroundStyle(.tertiary)
             }
         }
         .swipeActions(edge: .trailing) {
@@ -149,15 +153,7 @@ struct AdLockTabView: View {
     }
 
     private var logSection: some View {
-        Section("日志") {
-            if log.lines.isEmpty {
-                Text("暂无记录").foregroundStyle(.secondary)
-            } else {
-                ForEach(Array(log.lines.suffix(12).reversed()), id: \.self) { line in
-                    Text(line).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
-                }
-            }
-        }
+        LogSection(header: "日志")
     }
 
     private var noteSection: some View {

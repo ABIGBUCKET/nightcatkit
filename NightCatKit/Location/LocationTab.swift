@@ -188,15 +188,7 @@ struct LocationTabView: View {
     }
 
     private var logSection: some View {
-        Section("日志") {
-            if log.lines.isEmpty {
-                Text("暂无记录").foregroundStyle(.secondary)
-            } else {
-                ForEach(Array(log.lines.suffix(12).reversed()), id: \.self) { line in
-                    Text(line).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
-                }
-            }
-        }
+        LogSection(header: "日志")
     }
 
     private var noteSection: some View {

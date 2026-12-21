@@ -9,6 +9,7 @@
 		NC000000000000000000000002B /* NightCatKitApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000002 /* NightCatKitApp.swift */; };
 		NC000000000000000000000003B /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000003 /* RootView.swift */; };
 		NC000000000000000000000004B /* LogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000004 /* LogStore.swift */; };
+		NC000000000000000000000060B /* LogSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000060 /* LogSection.swift */; };
 		NC000000000000000000000005B /* SignalTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000005 /* SignalTab.swift */; };
 		NC000000000000000000000051B /* StatusBarConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000051 /* StatusBarConfig.swift */; };
 		NC000000000000000000000052B /* BeautifyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000052 /* BeautifyView.swift */; };
@@ -58,6 +59,7 @@
 		NC000000000000000000000002 /* NightCatKitApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightCatKitApp.swift; sourceTree = "<group>"; };
 		NC000000000000000000000003 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		NC000000000000000000000004 /* LogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogStore.swift; sourceTree = "<group>"; };
+		NC000000000000000000000060 /* LogSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogSection.swift; sourceTree = "<group>"; };
 		NC000000000000000000000005 /* SignalTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalTab.swift; sourceTree = "<group>"; };
 		NC000000000000000000000051 /* StatusBarConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarConfig.swift; sourceTree = "<group>"; };
 		NC000000000000000000000052 /* BeautifyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeautifyView.swift; sourceTree = "<group>"; };
@@ -164,6 +166,7 @@
 			isa = PBXGroup;
 			children = (
 				NC000000000000000000000004 /* LogStore.swift */,
+				NC000000000000000000000060 /* LogSection.swift */,
 				NC000000000000000000000054 /* Hotd0g.swift */,
 				NC000000000000000000000055 /* Hotd0gShim.m */,
 				NC000000000000000000000056 /* Hotd0gShim.h */,
@@ -342,6 +345,7 @@
 				NC000000000000000000000002B /* NightCatKitApp.swift in Sources */,
 				NC000000000000000000000003B /* RootView.swift in Sources */,
 				NC000000000000000000000004B /* LogStore.swift in Sources */,
+				NC000000000000000000000060B /* LogSection.swift in Sources */,
 				NC000000000000000000000005B /* SignalTab.swift in Sources */,
 				NC000000000000000000000051B /* StatusBarConfig.swift in Sources */,
 				NC000000000000000000000052B /* BeautifyView.swift in Sources */,
@@ -445,7 +449,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NightCatKit/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "夜猫工具箱";
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nightcat.kit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -464,7 +468,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NightCatKit/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "夜猫工具箱";
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nightcat.kit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

@@ -46,7 +46,9 @@ struct SignalTabView: View {
             if store.status.archiveExists {
                 let s = store.status.secondary
                 let text: String = {
-                    if s.isOurHideProfile { return "副卡已隐藏（本 App 档案）" }
+                    if s.isOurHideProfile {
+                        return s.note.map { "副卡已隐藏（\($0)）" } ?? "副卡已隐藏（本 App 档案）"
+                    }
                     if s.entryPresent { return "存在副卡覆盖\(s.name.map { "（名称：\($0)）" } ?? "")（可能来自其他工具）" }
                     return "存在覆盖档案（无副卡条目）"
                 }()
@@ -112,21 +114,7 @@ struct SignalTabView: View {
     }
 
     private var logSection: some View {
-        Section("日志（最近 60 条）") {
-            if log.lines.isEmpty {
-                Text("暂无记录").foregroundStyle(.secondary)
-            } else {
-                ForEach(Array(log.lines.suffix(60).reversed()), id: \.self) { line in
-                    Text(line).font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-                Button {
-                    UIPasteboard.general.string = log.lines.joined(separator: "\n")
-                } label: {
-                    Label("复制全部日志（诊断用）", systemImage: "doc.on.doc")
-                }
-            }
-        }
+        LogSection(header: "日志")
     }
 
     private var riskSection: some View {

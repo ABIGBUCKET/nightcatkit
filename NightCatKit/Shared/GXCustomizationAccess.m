@@ -443,19 +443,16 @@ static void GXDiscoverLaunchPaths(void) {
 #define GX_HOTD0G_HANDLE 0x48443047LL /* "HD0G" */
 
 + (int64_t)acquirePath:(NSString *)path {
-    for (NSString *group in GXEntitlementsReader.usableAppGroups) {
-        // The final flag skips an unprivileged preflight stat; no target is created.
-        int64_t handle = worse_query(path, group, false, true);
-        if (handle >= 0) return handle;
-    }
-    // hotd0g fallback: iOS 27.2 containermanagerd refuses to mint worse_query
-    // tokens for plain /var/mobile paths (return=-6). The bookmark route covers
-    // /var/mobile/Library, and the PhotosFileProvider route covers
-    // /var/mobile/Container* and /var/mobile/Media.
-    {
-        NSString *p = [path hasPrefix:@"/var/"] ? [@"/private" stringByAppendingString:path] : path;
-        BOOL mediaClass = [p hasPrefix:@"/private/var/mobile/Container"] || [p hasPrefix:@"/private/var/mobile/Media"];
-        NSDictionary *grant = mediaClass ? hd_photos_grant(p) : hd_grant_path(p);
+    NSString *p = [path hasPrefix:@"/var/"] ? [@"/private" stringByAppendingString:path] : path;
+    // Fast route first: iOS 27.2 containermanagerd refuses to mint worse_query
+    // tokens for plain /var/mobile paths (return=-6), so every group candidate
+    // would burn one failing extension probe before the hotd0g fallback fired.
+    // For app containers / app groups / Media the PhotosFileProvider bookmark
+    // route answers immediately — take it first (this is what made the ad-lock
+    // full-device scan time out on ~300 containers).
+    BOOL mediaClass = [p hasPrefix:@"/private/var/mobile/Container"] || [p hasPrefix:@"/private/var/mobile/Media"];
+    if (mediaClass) {
+        NSDictionary *grant = hd_photos_grant(p);
         if (![grant[@"ok"] isEqual:@YES]) {
             // Walk up to the nearest ancestor that still grants, so a not-yet-
             // existing leaf directory inside an accessible tree still works.
@@ -464,7 +461,26 @@ static void GXDiscoverLaunchPaths(void) {
                 NSRange slash = [probe rangeOfString:@"/" options:NSBackwardsSearch];
                 if (slash.location == 0 || slash.location == NSNotFound) break;
                 probe = [probe substringToIndex:slash.location];
-                grant = mediaClass ? hd_photos_grant(probe) : hd_grant_path(probe);
+                grant = hd_photos_grant(probe);
+            }
+        }
+        if ([grant[@"ok"] isEqual:@YES]) return GX_HOTD0G_HANDLE;
+    }
+    for (NSString *group in GXEntitlementsReader.usableAppGroups) {
+        // The final flag skips an unprivileged preflight stat; no target is created.
+        int64_t handle = worse_query(path, group, false, true);
+        if (handle >= 0) return handle;
+    }
+    // hotd0g fallback for non-container paths (Library, SystemGroup caches, …)
+    {
+        NSDictionary *grant = hd_grant_path(p);
+        if (![grant[@"ok"] isEqual:@YES]) {
+            NSString *probe = p;
+            for (int i = 0; i < 6 && ![grant[@"ok"] isEqual:@YES]; i++) {
+                NSRange slash = [probe rangeOfString:@"/" options:NSBackwardsSearch];
+                if (slash.location == 0 || slash.location == NSNotFound) break;
+                probe = [probe substringToIndex:slash.location];
+                grant = hd_grant_path(probe);
             }
         }
         if ([grant[@"ok"] isEqual:@YES]) return GX_HOTD0G_HANDLE;
