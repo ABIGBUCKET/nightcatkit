@@ -18,6 +18,7 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
     enum Mode: String, CaseIterable, Identifiable {
         case fixed = "定点"
         case route = "航线"
+        case joystick = "摇杆"
         var id: String { rawValue }
     }
 
@@ -47,6 +48,13 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var nmeaIntervalMs: Double = 1000
     @Published var microJitter = true
     @Published var antiSnapback = true        // 抗回弹（持续补帧）
+
+    // 摇杆状态（Reloc 摇杆融合）：方向 0-360（0=北，顺时针）+ 推进速度 + 是否推杆
+    @Published var joystickHeading: Double = 0
+    @Published var joystickSpeedMps: Double = 4.0
+    @Published var joystickMoving = false
+    /// 摇杆当前推进到的坐标（WGS-84），供地图展示
+    @Published private(set) var joystickPosition: CLLocationCoordinate2D?
 
     // 收藏坐标
     @Published private(set) var favorites: [LocationFavorite] = []
@@ -162,6 +170,8 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
         link.stop()
         phase = .idle
         linkStatus = "未启动"
+        joystickMoving = false
+        joystickPosition = nil
         // 请求一次真实定位刷新系统缓存（对应 RestoreLocationRefresh）
         if CLLocationManager.locationServicesEnabled() {
             locationManager.startUpdatingLocation()
@@ -202,6 +212,24 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
             scheduleInject { [weak self] _ in
                 self?.routeLocation()
             }
+        case .joystick:
+            if joystickPosition == nil {
+                if let real = realLocation {
+                    joystickPosition = real.coordinate
+                } else if let lat = Double(latitude), let lon = Double(longitude) {
+                    var c = (lat, lon)
+                    if gcj02Input { c = GCJ02.toWGS84(lat: lat, lon: lon) }
+                    joystickPosition = CLLocationCoordinate2D(latitude: c.lat, longitude: c.lon)
+                } else {
+                    phase = .failed("摇杆需要起始坐标（先定位或填经纬度）")
+                    return
+                }
+            }
+            LogStore.shared.append(String(format: "[reloc] 摇杆注入 → 起点 %.5f, %.5f",
+                                          joystickPosition!.latitude, joystickPosition!.longitude))
+            scheduleInject { [weak self] _ in
+                self?.joystickLocation()
+            }
         }
         phase = .injecting
     }
@@ -238,6 +266,30 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
             longitude: coord.longitude + jitterOffset / (111_320 * cos(coord.latitude * .pi / 180))),
             altitude: 40, horizontalAccuracy: 8, verticalAccuracy: 15,
             course: heading, speed: speedMps, timestamp: Date())
+        pushFrame(loc)
+    }
+
+    private func joystickLocation() {
+        guard var pos = joystickPosition else { return }
+        if joystickMoving {
+            let dt = max(100, nmeaIntervalMs) / 1000.0
+            let dist = joystickSpeedMps * dt
+            let headingRad = joystickHeading * .pi / 180
+            // 1 米纬度 ≈ 1/111320；1 米经度 ≈ 1/(111320·cos(lat))
+            let dLat = dist * cos(headingRad) / 111_320
+            let dLon = dist * sin(headingRad) / (111_320 * max(0.05, cos(pos.latitude * .pi / 180)))
+            pos.latitude += dLat
+            pos.longitude += dLon
+            joystickPosition = pos
+        }
+        let jitter = microJitter ? 1.5 : 0.0
+        let loc = CLLocation(coordinate: CLLocationCoordinate2D(
+            latitude: pos.latitude + Double.random(in: -jitter...jitter) / 111_320,
+            longitude: pos.longitude + Double.random(in: -jitter...jitter) / (111_320 * max(0.05, cos(pos.latitude * .pi / 180)))),
+            altitude: 40, horizontalAccuracy: 8, verticalAccuracy: 15,
+            course: joystickMoving ? joystickHeading : -1,
+            speed: joystickMoving ? joystickSpeedMps : -1,
+            timestamp: Date())
         pushFrame(loc)
     }
 

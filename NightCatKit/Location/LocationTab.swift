@@ -24,6 +24,7 @@ struct LocationTabView: View {
                 statusSection
                 modeSection
                 parameterSection
+                joystickSection
                 mapSection
                 favoritesSection
                 routeSection
@@ -97,9 +98,10 @@ struct LocationTabView: View {
         }
     }
 
+    @ViewBuilder
     private var parameterSection: some View {
-        Section(store.mode == .fixed ? "定点参数" : "航线速度") {
-            if store.mode == .fixed {
+        if store.mode == .fixed {
+            Section("定点参数") {
                 HStack {
                     Text("纬度")
                     TextField("39.90923", text: $store.latitude)
@@ -114,13 +116,48 @@ struct LocationTabView: View {
                 }
                 Toggle("输入为 GCJ-02（国内地图坐标）", isOn: $store.gcj02Input)
                     .font(.footnote)
-            } else {
+            }
+        } else if store.mode == .route {
+            Section("航线速度") {
                 HStack {
                     Text("速度")
                     Slider(value: $store.speedMps, in: 0.5...25, step: 0.5)
                     Text(String(format: "%.1f m/s", store.speedMps)).monospacedDigit()
                 }
                 Toggle("到终点后循环", isOn: $store.loopRoute)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var joystickSection: some View {
+        if store.mode == .joystick {
+            Section {
+                JoystickView(heading: $store.joystickHeading,
+                             moving: $store.joystickMoving)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                HStack {
+                    Text("方向")
+                    Spacer()
+                    Text("\(Int(store.joystickHeading))°").monospacedDigit().foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text("速度")
+                    Slider(value: $store.joystickSpeedMps, in: 0.5...15, step: 0.5)
+                    Text(String(format: "%.1f m/s", store.joystickSpeedMps)).monospacedDigit()
+                }
+                if let pos = store.joystickPosition {
+                    Text(String(format: "当前位置 %.5f, %.5f", pos.latitude, pos.longitude))
+                        .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                } else {
+                    Text("起始点取当前真实定位；无定位时回退到定点表单坐标。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("摇杆")
+            } footer: {
+                Text("拖动摇杆 360° 移动，松手停止。方向 0°=北，顺时针；速度由滑杆控制。")
             }
         }
     }
@@ -273,6 +310,65 @@ struct LocationTabView: View {
             Spacer()
             Text(value).foregroundStyle(ok ? Color.secondary : Color.orange).font(.footnote)
         }
+    }
+}
+
+// MARK: - 摇杆（Reloc 融合）
+
+/// 摇杆控件：拖动 360° 设置方向，松手归位停止。
+/// 对应 Reloc 的 joystick（360° 推杆自由移动）。
+private struct JoystickView: View {
+    @Binding var heading: Double   // 0-360，0=北，顺时针
+    @Binding var moving: Bool
+
+    private let radius: CGFloat = 84
+    private let knobSize: CGFloat = 60
+
+    @State private var drag: CGSize = .zero
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color(.secondarySystemBackground))
+            Circle()
+                .strokeBorder(Color.secondary.opacity(0.4),
+                              style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            // 十字参考线
+            Path { p in
+                p.move(to: CGPoint(x: radius + 4, y: 4))
+                p.addLine(to: CGPoint(x: radius + 4, y: radius * 2 + 4))
+                p.move(to: CGPoint(x: 4, y: radius + 4))
+                p.addLine(to: CGPoint(x: radius * 2 + 4, y: radius + 4))
+            }
+            .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+            Circle()
+                .fill(Color.accentColor.opacity(0.85))
+                .frame(width: knobSize, height: knobSize)
+                .shadow(radius: 3)
+                .offset(drag)
+                .gesture(stickGesture)
+        }
+        .frame(width: radius * 2 + 8, height: radius * 2 + 8)
+    }
+
+    private var stickGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .onChanged { value in
+                var t = value.translation
+                let mag = hypot(t.width, t.height)
+                if mag > radius {
+                    let s = radius / mag
+                    t = CGSize(width: t.width * s, height: t.height * s)
+                }
+                drag = t
+                let h = atan2(t.width, -t.height) * 180 / .pi
+                heading = (h + 360).truncatingRemainder(dividingBy: 360)
+                moving = true
+            }
+            .onEnded { _ in
+                drag = .zero
+                moving = false
+            }
     }
 }
 
