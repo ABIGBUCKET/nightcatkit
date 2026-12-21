@@ -507,6 +507,27 @@ private struct MapTapPicker: UIViewRepresentable {
 
 /// 地图道路路线规划：选起点/终点 → MKDirections 生成驾车/步行路线 → 转航点回填航线。
 /// 对应 Reloc 的 RoadRoutePlanner（MKDirections）。
+
+/// 路线规划交通方式（Hashable，供 SwiftUI Picker 使用）。
+private enum RouteTransport: CaseIterable, Hashable {
+    case drive
+    case walk
+
+    var directionsType: MKDirectionsTransportType {
+        switch self {
+        case .drive: return .automobile
+        case .walk: return .walking
+        }
+    }
+
+    var routeName: String {
+        switch self {
+        case .drive: return "驾车路线"
+        case .walk: return "步行路线"
+        }
+    }
+}
+
 struct RoutePlannerView: View {
     @Environment(\.dismiss) private var dismiss
     /// 确认后把航点交回调用方（回填到航线模式）。
@@ -518,7 +539,7 @@ struct RoutePlannerView: View {
     @State private var start: CLLocationCoordinate2D?
     @State private var end: CLLocationCoordinate2D?
     @State private var routePoints: [CLLocationCoordinate2D] = []
-    @State private var transport: MKDirectionsTransportType = .automobile
+    @State private var transport: RouteTransport = .drive
     @State private var isPlanning = false
     @State private var errorText: String?
     @State private var distanceMeters: Double = 0
@@ -549,8 +570,8 @@ struct RoutePlannerView: View {
 
     private var transportBar: some View {
         Picker("方式", selection: $transport) {
-            Text("驾车").tag(MKDirectionsTransportType.automobile)
-            Text("步行").tag(MKDirectionsTransportType.walking)
+            Text("驾车").tag(RouteTransport.drive)
+            Text("步行").tag(RouteTransport.walk)
         }
         .pickerStyle(.segmented)
         .padding(.horizontal)
@@ -607,7 +628,7 @@ struct RoutePlannerView: View {
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: end))
-        request.transportType = transport
+        request.transportType = transport.directionsType
         request.requestsAlternateRoutes = false
         MKDirections(request: request).calculate { response, error in
             DispatchQueue.main.async {
@@ -633,7 +654,7 @@ struct RoutePlannerView: View {
 
     private func confirm() {
         let waypoints = routePoints.map { GPXWaypoint(lat: $0.latitude, lon: $0.longitude, elevation: nil) }
-        let name = transport == .automobile ? "驾车路线" : "步行路线"
+        let name = transport.routeName
         onRoute(waypoints, name)
         dismiss()
     }
