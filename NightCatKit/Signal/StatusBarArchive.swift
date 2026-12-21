@@ -23,6 +23,8 @@ import Foundation
 enum StatusBarArchive {
     static let dir = "/private/var/mobile/Library/SpringBoard"
     static let path = dir + "/StatusBarOverrides.archive"
+    /// iOS 26 及以下的旧版覆盖文件；27+ 正常不存在，但其他工具可能遗留，恢复原生时一并清掉。
+    static let legacyPath = dir + "/statusBarOverrides"
     static let backupDir = dir + "/.hidesecond"
     static let backupPath = backupDir + "/StatusBarOverrides.archive.orig"
     static let statePath = backupDir + "/state.json"

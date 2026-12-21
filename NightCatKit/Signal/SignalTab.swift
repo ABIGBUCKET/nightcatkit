@@ -162,7 +162,7 @@ struct SignalTabView: View {
 
     private var riskSection: some View {
         Section("须知") {
-            Text("写入会整份替换现有状态栏覆盖档案（原档案自动备份，可一键还原）。如果你在用 Facet / Nugget 等工具做过其他状态栏自定义，恢复时会一并还原。")
+            Text("写入会整份替换现有状态栏覆盖档案（原档案自动备份）。「恢复原生」= 删除覆盖档案、回到系统实时状态（副卡空心信号）；若在用 Facet / Nugget 做过其他状态栏美化，删除后也会一并失效。")
                 .font(.footnote).foregroundStyle(.secondary)
             Text("副卡被隐藏后，控制中心与通话界面里的副卡状态也会一并弱化；社区实测隐藏后副卡电话可能无法接听。仍在使用副卡接来电的场景请先评估。")
                 .font(.footnote).foregroundStyle(.secondary)
@@ -240,7 +240,7 @@ struct SignalTabView: View {
                 try store.restore()
                 store.refresh()
                 DispatchQueue.main.async {
-                    alert = AlertMessage(title: "已还原", text: "原生状态已恢复。点「注销」刷新 SpringBoard 后生效。")
+                    alert = AlertMessage(title: "已删除覆盖档案", text: "覆盖档案已删除（旧版 statusBarOverrides 也一并清掉）。\n\n请**立刻重启手机**，不要只点注销：注销时 systemstatusd 会把缓存的旧覆盖写回，看起来像没恢复。重启后副卡即回到原生空心信号。")
                 }
             } catch {
                 DispatchQueue.main.async {

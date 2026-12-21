@@ -701,6 +701,72 @@ final class CarrierStore: ObservableObject {
         }
     }
 
+    /// 一键总入口：先写 5G Overlay（推荐设置），再做副卡省电（改写 IPCC + 锁 Carrier Bundles）。
+    /// 两步互不依赖，顺序固定为「先 5G 后省电」：省电会把 Carrier Bundles 锁成 0555，
+    /// 放在后面就不会影响 Overlay 的写入。
+    struct OneClickSummary {
+        var filesWritten = 0
+        var ipccFiles = 0
+        var ipccBumped = 0
+        var ipccLocked = false
+        var notes: [String] = []
+    }
+
+    func applyAllInOne(plmn: String) throws -> OneClickSummary {
+        var summary = OneClickSummary()
+        try run("one-click") {
+            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
+            // ① 5G：写推荐 Overlay
+            let files = self.readOverlayFiles(plmn: plmn)
+            guard !files.isEmpty else { throw CarrierError.noOverlayDir }
+            let matched = files.filter { $0.matched }
+            let targets = matched.isEmpty ? files : matched
+            try self.applyFiles(targets, options: Self.recommendedOptions, plmn: plmn)
+            summary.filesWritten = targets.count
+            if matched.isEmpty {
+                summary.notes.append("文件名没匹配 PLMN \(plmn)，已改用全部 overlay 文件")
+            }
+            let chosen = Set(targets.map { $0.name })
+            DispatchQueue.main.async {
+                self.status.files = files.map { var f = $0; f.selected = chosen.contains(f.name); return f }
+            }
+            // ② 副卡省电：改 IPCC 版本号 + 锁 Carrier Bundles（失败不影响 5G 结果）
+            let prefs = self.scanIPCCPrefs()
+            if prefs.isEmpty {
+                summary.notes.append("没找到运营商配置，省电步骤已跳过")
+                self.log.append("[一键] 没找到 com.apple.carrier_*.plist，跳过副卡省电")
+            } else {
+                var bumped = 0, skipped = 0
+                for f in prefs {
+                    guard f.version != nil, f.versionKey != nil else { skipped += 1; continue }
+                    if f.version?.hasSuffix(Self.ipccSuffixMarker) == true { skipped += 1; continue }
+                    do {
+                        try self.bumpIPCCVersionFile(f, mode: "letter")
+                        bumped += 1
+                    } catch {
+                        skipped += 1
+                        self.log.append("[ipcc] 跳过 \(f.name)：\(error.localizedDescription)")
+                    }
+                }
+                try self.lockIPCCBundles(true)
+                summary.ipccFiles = prefs.count
+                summary.ipccBumped = bumped
+                summary.ipccLocked = true
+                if skipped > 0 { summary.notes.append("省电跳过 \(skipped) 份已改过/无版本号的配置") }
+                let scanned = self.scanIPCCPrefs()
+                DispatchQueue.main.async {
+                    var st = IPCCPrefsStatus()
+                    st.files = scanned
+                    st.bundlesLocked = true
+                    st.scanned = true
+                    self.ipccPrefs = st
+                }
+            }
+            self.log.append("[一键] 完成：Overlay 写入 \(summary.filesWritten) 个，副卡省电改写 \(summary.ipccBumped)/\(summary.ipccFiles) 份\(summary.ipccLocked ? "并锁定 0555" : "")")
+        }
+        return summary
+    }
+
     /// 一键副卡省电：扫描运营商配置 → 未改写的追加英文版本号 → 锁定 Carrier Bundles。
     /// （主卡无服务时在高级选项里改用「追加数字」。）
     func applyIPCCPowerSave() throws {

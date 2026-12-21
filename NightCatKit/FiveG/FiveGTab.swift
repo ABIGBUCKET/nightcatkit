@@ -13,7 +13,6 @@ struct FiveGTabView: View {
     @AppStorage("qpe5g.plmn") private var plmn = "46001"
     @State private var showRebootTip = false
     @State private var tipText = ""
-    @State private var confirmPower = false
 
     /// 实际使用的 PLMN：已保存的默认值（46001）匹配不上 overlay 文件时，
     /// 自动改用手机当前检测到的运营商代码。
@@ -34,7 +33,6 @@ struct FiveGTabView: View {
             Form {
                 statusSection
                 oneClickSection
-                powerSection
                 advancedSection
                 logSection
                 noteSection
@@ -49,12 +47,6 @@ struct FiveGTabView: View {
                 Button("好的", role: .cancel) {}
             } message: {
                 Text(tipText)
-            }
-            .alert("一键副卡省电？", isPresented: $confirmPower) {
-                Button("开始（改写并锁定）", role: .destructive) { runPowerSave() }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("将改写运营商配置的版本号，再把 Carrier Bundles 锁成只读（0555），重启手机后生效。\n\n如果重启后主卡无服务：重新打开本 App →「高级选项」→ 对配置点「追加数字」或「还原」。")
             }
         }
     }
@@ -80,14 +72,14 @@ struct FiveGTabView: View {
         }
     }
 
-    // MARK: - 一键开启 5G
+    // MARK: - 一键开启 5G + 副卡省电
 
     private var oneClickSection: some View {
         Section {
             Button {
                 runOneClick()
             } label: {
-                Label("一键开启 5G（推荐）", systemImage: "antenna.radiowaves.left.and.right")
+                Label("一键开启 5G + 副卡省电", systemImage: "antenna.radiowaves.left.and.right")
                     .frame(maxWidth: .infinity)
                     .bold()
             }
@@ -98,46 +90,25 @@ struct FiveGTabView: View {
             if store.busy {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text("正在处理…").font(.footnote).foregroundStyle(.secondary)
+                    Text("正在写入并锁定…").font(.footnote).foregroundStyle(.secondary)
                 }
             }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("运营商：\(plmnLabel)").font(.footnote)
-                Text("会自动勾好要改的文件，写入：独立 5G 开 · 5G 高清通话 开 · 免漫游 开 · 状态栏 5G+ 关")
+                Text("按钮会按顺序做完两件事（不用你选先后）：\n① 写 5G 配置：独立 5G 开 · 5G 高清通话 开 · 免漫游 开 · 状态栏 5G+ 关\n② 副卡省电：配置版本号追加英文 + 锁 Carrier Bundles（0555）")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("步骤：① 点上面按钮 → ② 重启手机 → ③ 打开 设置 → 蜂窝网络 → 蜂窝数据选项，这里会出现「独立 5G」开关（这就是卡 5G 功能），打开即可。")
                     .font(.caption).foregroundStyle(.secondary)
+                Text(store.ipccPrefs.files.isEmpty
+                     ? "省电检测：还没读到运营商配置（缺省自动跳过）"
+                     : "省电检测：\(store.ipccPrefs.files.count) 份配置 · \(store.ipccPrefs.bundlesLocked ? "已锁定 0555" : "未锁定")")
+                    .font(.caption2).foregroundStyle(.secondary)
             }
         } header: {
-            Text("一键开启 5G")
+            Text("一键优化")
         } footer: {
-            Text("只需要点这一个按钮。想手动选运营商 / 勾文件 / 调开关 / 还原备份，进下面「高级选项」。")
-        }
-    }
-
-    // MARK: - 一键副卡省电
-
-    private var powerSection: some View {
-        Section {
-            Button {
-                confirmPower = true
-            } label: {
-                Label(store.ipccPrefs.bundlesLocked ? "一键省电（已锁定，可重申）" : "一键省电（锁定副卡配置）",
-                      systemImage: "battery.75percent")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(store.busy || !store.status.escapeUsable)
-
-            Text(store.ipccPrefs.files.isEmpty
-                 ? "还未检测到运营商配置（点刷新或稍候）"
-                 : "检测到 \(store.ipccPrefs.files.count) 份配置 · \(store.ipccPrefs.bundlesLocked ? "已锁定 0555" : "未锁定")")
-                .font(.caption).foregroundStyle(.secondary)
-        } header: {
-            Text("副卡省电")
-        } footer: {
-            Text("一键做两件事：给运营商配置的版本号追加英文、把 Carrier Bundles 锁成只读（0555）防系统重刷配置；重启手机后生效。若主卡无服务：进「高级选项」改成「追加数字」或还原。")
+            Text("只点这一个按钮即可。若重启后主卡无服务：进下面「高级选项」把配置改「追加数字」或还原。手动选运营商 / 勾文件 / 调开关 / 还原备份也都在高级选项里。")
         }
     }
 
@@ -176,24 +147,21 @@ struct FiveGTabView: View {
         let target = effectivePLMN
         if target != plmn { plmn = target }
         do {
-            try store.applyRecommended(plmn: target)
-            tipText = "已按推荐设置写入运营商 \(target)。\n\n现在请重启手机，重启后到 设置 → 蜂窝网络 → 蜂窝数据选项 检查并打开「独立 5G」（卡 5G 就是它）。"
+            let sum = try store.applyAllInOne(plmn: target)
+            var lines: [String] = []
+            lines.append("① 5G 配置：已写入 \(sum.filesWritten) 个 Overlay 文件（运营商 \(target)）。")
+            if sum.ipccLocked {
+                lines.append("② 副卡省电：改写 \(sum.ipccBumped)/\(sum.ipccFiles) 份配置，Carrier Bundles 已锁定 0555。")
+            } else {
+                lines.append("② 副卡省电：\(sum.notes.last ?? "未执行")。")
+            }
+            if !sum.ipccLocked, sum.notes.count > 1 { lines.append(sum.notes.dropLast().joined(separator: "；")) }
+            lines.append("\n现在请重启手机（设置→通用→关机再开机）。重启后到 设置 → 蜂窝网络 → 蜂窝数据选项 打开「独立 5G」。若主卡无服务：进高级选项改「追加数字」或还原。")
+            tipText = lines.joined(separator: "\n")
             showRebootTip = true
         } catch {
             log.append("[err] \(error.localizedDescription)")
-            tipText = "写入失败：\(error.localizedDescription)\n\n可以重新扫一下页面，或进「高级选项」手动操作。"
-            showRebootTip = true
-        }
-    }
-
-    private func runPowerSave() {
-        do {
-            try store.applyIPCCPowerSave()
-            tipText = "副卡省电已写入（版本号追加英文 + 锁定 0555）。\n\n重启手机后生效。若主卡无信号/无服务：进「高级选项」→ 对配置点「追加数字」或「还原」。"
-            showRebootTip = true
-        } catch {
-            log.append("[err] \(error.localizedDescription)")
-            tipText = "省电写入失败：\(error.localizedDescription)"
+            tipText = "一键执行失败：\(error.localizedDescription)\n\n可以重新打开本页再试，或进「高级选项」手动操作。"
             showRebootTip = true
         }
     }

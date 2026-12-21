@@ -4,6 +4,7 @@
 //  开屏广告锁死页：扫描 → 命中列表 → 锁死/恢复/白名单。
 
 import SwiftUI
+import UIKit
 
 struct AdLockTabView: View {
     @StateObject private var store = AdLockStore.shared
@@ -18,6 +19,7 @@ struct AdLockTabView: View {
                 if !store.hits.isEmpty { hitsSection }
                 if !store.hits.isEmpty { bulkSection }
                 customSection
+                diagSection
                 logSection
                 noteSection
             }
@@ -53,6 +55,30 @@ struct AdLockTabView: View {
             Text("自定义规则（选填）")
         } footer: {
             Text("规则表没覆盖的 App 自己加：填广告缓存目录/文件的完整路径（在文件管理器里长按可复制路径），扫描时会一并检查并支持锁死。")
+        }
+    }
+
+    private var diagSection: some View {
+        Section {
+            Button {
+                store.diagnoseWatchApps()
+            } label: {
+                Label("诊断 6 个 App 的缓存目录（酷安/优酷/网易云/波点/汽水/QQ音乐）", systemImage: "stethoscope")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .disabled(store.busy)
+            if !store.diagnoseText.isEmpty {
+                Button {
+                    UIPasteboard.general.string = store.diagnoseText
+                } label: {
+                    Label("复制诊断结果（\(store.diagnoseText.count) 字符）", systemImage: "doc.on.doc")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        } header: {
+            Text("诊断（只读，用来补这几个 App 的广告规则）")
+        } footer: {
+            Text("只列出这几个 App 容器里的目录/文件名（不清空、不改权限）。复制后发给夜猫，用来定位它们的开屏广告缓存到底在哪。")
         }
     }
 

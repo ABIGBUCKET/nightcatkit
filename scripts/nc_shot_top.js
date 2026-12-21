@@ -1,0 +1,10 @@
+const device = await import("@swipt/api/ios/device");
+const shot = await device.screenshot();
+const crop = await shot.crop([250, 8, 178, 48]);
+const big = crop.resize(8);
+const bytes = await big.encode("png");
+let bin = ""; const CH = 8192;
+for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+const b64 = btoa(bin);
+console.log("META", big.width, big.height, b64.length);
+for (let i = 0; i < b64.length; i += 60000) console.log("CHUNK" + (i / 60000) + "|" + b64.slice(i, i + 60000));

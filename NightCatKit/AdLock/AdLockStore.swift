@@ -227,6 +227,82 @@ final class AdLockStore: ObservableObject {
         }
     }
 
+    // MARK: - 诊断：列出目标 App 的缓存目录结构（用来补规则）
+
+    private static let diagnoseKeywords = ["酷安", "优酷", "网易云", "波点", "汽水", "qq音乐",
+                                           "coolapk", "youku", "cloudmusic", "bodian", "luna", "xuncetech", "qqmusic"]
+    @Published private(set) var diagnoseText = ""
+
+    /// 只读诊断：找到这 6 个 App 的容器，列出 Documents/Library(Library/Caches/Application Support)/tmp
+    /// 浅层目录与文件（名字/大小/权限），结果放进 diagnoseText 供复制回传。
+    func diagnoseWatchApps() {
+        guard !busy else { return }
+        busy = true
+        progressText = "诊断目标 App 缓存目录…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            var out = "NC-ADLOCK-DIAG-BEGIN\n"
+            var names: [String: String] = [:]
+            if let database = try? GXLaunchServicesDatabase.applications(false) as? [String: [AnyHashable: Any]] {
+                for (bundleID, record) in database {
+                    if let n = record["name"] as? String { names[bundleID] = n }
+                }
+            }
+            let root = "/private/var/mobile/Containers/Data/Application"
+            let lease = GXCustomizationAccess.acquirePath(root)
+            if lease < 0 {
+                out += "acquirePath failed \(lease)\nNC-ADLOCK-DIAG-END"
+            } else {
+                defer { worse_query_release(lease) }
+                for uuid in Self.listDir(root) {
+                    let path = root + "/" + uuid
+                    guard let id = Self.containerIdentity(path) else { continue }
+                    let name = names[id] ?? ""
+                    let hay = (id + " " + name).lowercased()
+                    guard Self.diagnoseKeywords.contains(where: { hay.contains($0.lowercased()) }) else { continue }
+                    out += "APP \(name) \(id) \(path)\n"
+                    for sub in ["Documents", "Library", "Library/Caches", "Library/Application Support", "tmp"] {
+                        out += "  [\(sub)]\n"
+                        var subBudget = sub == "Library" ? 60 : 250
+                        Self.listTree(path + "/" + sub, depth: 1, maxDepth: sub == "Library" ? 1 : 2,
+                                      indent: "    ", into: &out, budget: &subBudget)
+                    }
+                }
+                out += "NC-ADLOCK-DIAG-END"
+            }
+            DispatchQueue.main.async {
+                self.diagnoseText = out
+                self.busy = false
+                self.progressText = ""
+                self.log.append("[adlock] 诊断完成：\(out.count) 字符（点「复制诊断结果」发给夜猫）")
+            }
+        }
+    }
+
+    private static func listTree(_ dir: String, depth: Int, maxDepth: Int, indent: String,
+                                 into out: inout String, budget: inout Int) {
+        guard depth <= maxDepth, budget > 0 else { return }
+        var names = listEntries(dir)
+        names.sort()
+        for n in names {
+            guard budget > 0 else { return }
+            if n.hasPrefix(".") { continue }
+            let full = dir + "/" + n
+            var st = stat()
+            guard lstat(full, &st) == 0 else { continue }
+            budget -= 1
+            let mode = String(st.st_mode & 0o777, radix: 8)
+            if (st.st_mode & S_IFMT) == S_IFDIR {
+                out += "\(indent)d \(n)/ [\(mode)]\n"
+                if depth < maxDepth {
+                    listTree(full, depth: depth + 1, maxDepth: maxDepth, indent: indent + "  ", into: &out, budget: &budget)
+                }
+            } else {
+                out += "\(indent)f \(n) \(st.st_size)B [\(mode)]\n"
+            }
+        }
+    }
+
     /// 目录 + 文件全部条目名（泛匹配浅扫用）
     private static func listEntries(_ dir: String) -> [String] {
         guard let dh = opendir(dir) else { return [] }

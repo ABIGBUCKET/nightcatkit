@@ -293,21 +293,22 @@ final class SecondStore: ObservableObject {
         }
     }
 
-    /// Restores the original state: writes back the in-place backup, or
-    /// removes the archive when there never was one.
+    /// 恢复原生状态：直接删除覆盖档案（同时清掉旧版 statusBarOverrides）。
+    /// 不再把 .hidesecond 备份写回 —— 备份可能本身就是本 App 早期写入的隐藏档案，
+    /// 写回只会"恢复成隐藏态"，而不是真正的空心/原生信号。
+    /// 删完必须**立刻重启手机**（不要只注销：注销时 systemstatusd 会把缓存的旧覆盖写回磁盘）。
     func restore() throws {
         try run("restore") {
-            if fm.fileExists(atPath: StatusBarArchive.backupPath),
-               let original = readFile(StatusBarArchive.backupPath) {
-                try writeFile(StatusBarArchive.path, original, create: true)
-                log.append("[restore] 已从备份还原原档案")
-            } else {
-                if unlink(StatusBarArchive.path) != 0 && errno != ENOENT {
-                    throw SecondError.io("unlink: " + String(cString: strerror(errno)))
-                }
-                log.append("[restore] 无备份（此前没有覆盖档案），已直接删除隐藏档案")
+            var removed = 0
+            if unlink(StatusBarArchive.path) == 0 {
+                removed += 1
+            } else if errno != ENOENT {
+                throw SecondError.io("unlink StatusBarOverrides.archive: " + String(cString: strerror(errno)))
             }
+            if unlink(StatusBarArchive.legacyPath) == 0 { removed += 1 }
+            // 备份文件保留在 .hidesecond/ 仅作参考，不做自动写回
             writeState(StateFile(action: "restore", date: Date(), name: nil))
+            log.append("[restore] 已删除覆盖档案 \(removed) 个文件（备份保留在 .hidesecond/）→ 立刻重启手机生效，不要只注销")
         }
     }
 
@@ -357,14 +358,21 @@ final class SecondStore: ObservableObject {
                 else if data == StatusBarArchive.hideSecondaryData(disabled: true) { shape = "DISABLED(ours)" }
                 else if data == StatusBarArchive.hideSecondaryData(name: diagnosticsName) { shape = "NOSTATUS+NAME(ours)" }
                 else if data == StatusBarArchive.hideSecondaryData(disabled: true, name: diagnosticsName) { shape = "DISABLED+NAME(ours)" }
-                else if let p = parsed { shape = "other: entry=\(p.entryPresent) enabled=\(p.enabled) name=\(p.name ?? "-")" }
+                else if let p = parsed { shape = "other: entry=\(p.entryPresent) enabled=\(p.enabled) name=\(p.name ?? "-") hideSem=\(p.isOurHideProfile)" }
                 out += "mainShape: \(shape)\n"
                 out += "mainHex0_192: \(data.prefix(192).map { String(format: "%02x", $0) }.joined())\n"
+                out += "mainB64: \(data.base64EncodedString())\n"
             } else {
                 out += "mainData: READ FAILED\n"
             }
         } else {
             out += "main: MISSING\n"
+        }
+
+        if lstat(StatusBarArchive.legacyPath, &st) == 0 {
+            out += "legacy: size=\(st.st_size) mtime=\(mtime(st.st_mtimespec.tv_sec)) mode=\(String(st.st_mode & 0o7777, radix: 8))\n"
+        } else {
+            out += "legacy: MISSING\n"
         }
 
         if lstat(StatusBarArchive.backupPath, &st) == 0 {
