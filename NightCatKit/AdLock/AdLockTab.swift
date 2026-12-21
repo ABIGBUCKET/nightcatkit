@@ -63,7 +63,7 @@ struct AdLockTabView: View {
             Button {
                 store.diagnoseWatchApps()
             } label: {
-                Label("诊断 6 个 App 的缓存目录（酷安/优酷/网易云/波点/汽水/QQ音乐）", systemImage: "stethoscope")
+                Label("诊断全部 App 的缓存目录", systemImage: "stethoscope")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .disabled(store.busy)
@@ -76,9 +76,9 @@ struct AdLockTabView: View {
                 }
             }
         } header: {
-            Text("诊断（只读，用来补这几个 App 的广告规则）")
+            Text("诊断（只读，枚举全部 App 补广告规则）")
         } footer: {
-            Text("只列出这几个 App 容器里的目录/文件名（不清空、不改权限）。复制后发给夜猫，用来定位它们的开屏广告缓存到底在哪。")
+            Text("只列出各 App 容器里的目录/文件名（不清空、不改权限）。复制后发给夜猫，用来定位还没被规则覆盖的开屏广告缓存。")
         }
     }
 

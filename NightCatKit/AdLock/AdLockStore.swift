@@ -229,16 +229,20 @@ final class AdLockStore: ObservableObject {
 
     // MARK: - 诊断：列出目标 App 的缓存目录结构（用来补规则）
 
-    private static let diagnoseKeywords = ["酷安", "优酷", "网易云", "波点", "汽水", "qq音乐",
-                                           "coolapk", "youku", "cloudmusic", "bodian", "luna", "xuncetech", "qqmusic"]
+    private static let diagnoseSections: [(sub: String, maxDepth: Int, budget: Int)] = [
+        ("Documents", 2, 40),
+        ("Library/Caches", 2, 40),
+        ("Library/Application Support", 1, 20),
+        ("tmp", 1, 15),
+    ]
     @Published private(set) var diagnoseText = ""
 
-    /// 只读诊断：找到这 6 个 App 的容器，列出 Documents/Library(Library/Caches/Application Support)/tmp
-    /// 浅层目录与文件（名字/大小/权限），结果放进 diagnoseText 供复制回传。
+    /// 只读诊断：枚举全部 App 容器（跳过系统应用），列出 Documents / Library/Caches /
+    /// Library/Application Support / tmp 的浅层目录与文件，结果放进 diagnoseText 供复制回传。
     func diagnoseWatchApps() {
         guard !busy else { return }
         busy = true
-        progressText = "诊断目标 App 缓存目录…"
+        progressText = "诊断全部 App 缓存目录…"
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             var out = "NC-ADLOCK-DIAG-BEGIN\n"
@@ -262,13 +266,14 @@ final class AdLockStore: ObservableObject {
                     // 其次 metadata plist（iOS 27 已不可靠），最后 UUID 兜底。
                     let id = containerToBundle[path] ?? Self.containerIdentity(path) ?? uuid
                     let name = names[id] ?? ""
-                    let hay = (id + " " + name).lowercased()
-                    guard Self.diagnoseKeywords.contains(where: { hay.contains($0.lowercased()) }) else { continue }
-                    out += "APP \(name) \(id) \(path)\n"
-                    for sub in ["Documents", "Library", "Library/Caches", "Library/Application Support", "tmp"] {
+                    // 跳过系统应用与保护名单，其余全部诊断（补开屏广告规则）
+                    if id.hasPrefix("com.apple.") { continue }
+                    if AdRules.protectedIdentifiers.contains(id) { continue }
+                    out += "APP \(name) \(id) \(uuid)\n"
+                    for (sub, maxDepth, budget) in Self.diagnoseSections {
                         out += "  [\(sub)]\n"
-                        var subBudget = sub == "Library" ? 60 : 250
-                        Self.listTree(path + "/" + sub, depth: 1, maxDepth: sub == "Library" ? 1 : 2,
+                        var subBudget = budget
+                        Self.listTree(path + "/" + sub, depth: 1, maxDepth: maxDepth,
                                       indent: "    ", into: &out, budget: &subBudget)
                     }
                 }
@@ -291,6 +296,7 @@ final class AdLockStore: ObservableObject {
         for n in names {
             guard budget > 0 else { return }
             if n.hasPrefix(".") { continue }
+            if AdRules.neverTouchNames.contains(n.lowercased()) { continue }
             let full = dir + "/" + n
             var st = stat()
             guard lstat(full, &st) == 0 else { continue }
