@@ -213,7 +213,8 @@ struct SignalTabView: View {
             let info = CTTelephonyNetworkInfo()
             if let providers = info.serviceSubscriberCellularProviders {
                 for (_, carrier) in providers {
-                    if let n = carrier?.carrierName, !n.isEmpty { names.append(n) }
+                    let n = carrier.carrierName
+                    if !n.isEmpty { names.append(n) }
                 }
             }
             DispatchQueue.main.async {

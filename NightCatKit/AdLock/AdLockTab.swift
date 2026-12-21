@@ -26,7 +26,8 @@ struct AdLockTabView: View {
     }
 
     private var customSection: some View {
-        Section("自定义规则（选填）") {
+        Section {
+
             TextField("/private/var/mobile/… 下的广告缓存绝对路径", text: $customPathInput)
                 .font(.footnote)
                 .autocorrectionDisabled()
@@ -48,6 +49,8 @@ struct AdLockTabView: View {
                     }.buttonStyle(.borderless)
                 }
             }
+        } header: {
+            Text("自定义规则（选填）")
         } footer: {
             Text("规则表没覆盖的 App 自己加：填广告缓存目录/文件的完整路径（在文件管理器里长按可复制路径），扫描时会一并检查并支持锁死。")
         }
