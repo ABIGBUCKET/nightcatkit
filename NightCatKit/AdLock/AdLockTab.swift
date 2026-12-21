@@ -8,6 +8,7 @@ import SwiftUI
 struct AdLockTabView: View {
     @StateObject private var store = AdLockStore.shared
     @ObservedObject private var log = LogStore.shared
+    @State private var customPathInput = ""
 
     var body: some View {
         NavigationStack {
@@ -16,10 +17,39 @@ struct AdLockTabView: View {
                 scanSection
                 if !store.hits.isEmpty { hitsSection }
                 if !store.hits.isEmpty { bulkSection }
+                customSection
                 logSection
                 noteSection
             }
             .navigationTitle("去广告")
+        }
+    }
+
+    private var customSection: some View {
+        Section("自定义规则（选填）") {
+            TextField("/private/var/mobile/… 下的广告缓存绝对路径", text: $customPathInput)
+                .font(.footnote)
+                .autocorrectionDisabled()
+            Button {
+                store.addCustomPath(customPathInput)
+                customPathInput = ""
+            } label: {
+                Label("添加自定义路径", systemImage: "plus.circle.fill")
+            }
+            .disabled(customPathInput.trimmingCharacters(in: .whitespaces).isEmpty)
+            ForEach(store.customPaths, id: \.self) { path in
+                HStack {
+                    Text(path).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(role: .destructive) {
+                        store.removeCustomPath(path)
+                    } label: {
+                        Image(systemName: "trash")
+                    }.buttonStyle(.borderless)
+                }
+            }
+        } footer: {
+            Text("规则表没覆盖的 App 自己加：填广告缓存目录/文件的完整路径（在文件管理器里长按可复制路径），扫描时会一并检查并支持锁死。")
         }
     }
 

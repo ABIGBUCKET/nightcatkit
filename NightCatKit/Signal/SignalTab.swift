@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import SwiftUI
+import CoreTelephony
 
 struct SignalTabView: View {
     @StateObject private var store = SecondStore.shared
     @StateObject private var log = LogStore.shared
     @State private var showRespring = false
     @State private var alert: AlertMessage?
+    @State private var hideName = ""
+    @State private var detectedName = ""
 
     struct AlertMessage: Identifiable {
         let id = UUID()
@@ -24,7 +27,7 @@ struct SignalTabView: View {
                 riskSection
             }
             .navigationTitle("状态栏")
-            .onAppear { Task.detached { store.refresh() } }
+            .onAppear { Task.detached { store.refresh() }; detectCarrierName() }
             .refreshable { store.refresh() }
             .sheet(isPresented: $showRespring) { NeoSpringView() }
             .alert(alert?.title ?? "", isPresented: Binding(
@@ -45,14 +48,22 @@ struct SignalTabView: View {
                       ok: store.status.escapeUsable)
             if store.status.archiveExists {
                 let s = store.status.secondary
+                // 组合判定：byte 一致 → 语义（enabled+无名）→ 本 App 的"带名称隐藏"
+                // 条目（名称与 state.json 记录一致）→ 其余视为其他工具的覆盖。
+                let hideByName = (store.status.appliedAction == "hide" || store.status.appliedAction == "hide-disabled")
+                    && s.entryPresent && s.enabled
+                    && s.name == store.status.appliedName
+                    && store.status.appliedName != nil
+                let ours = s.isOurHideProfile || hideByName
                 let text: String = {
                     if s.isOurHideProfile {
                         return s.note.map { "副卡已隐藏（\($0)）" } ?? "副卡已隐藏（本 App 档案）"
                     }
+                    if ours { return "副卡已隐藏（本 App 档案，含名称）" }
                     if s.entryPresent { return "存在副卡覆盖\(s.name.map { "（名称：\($0)）" } ?? "")（可能来自其他工具）" }
                     return "存在覆盖档案（无副卡条目）"
                 }()
-                statusRow("覆盖档案", text, ok: s.isOurHideProfile)
+                statusRow("覆盖档案", text, ok: ours)
             } else {
                 statusRow("覆盖档案", "无（状态栏全实时）", ok: true)
             }
@@ -79,6 +90,20 @@ struct SignalTabView: View {
 
     private var actionSection: some View {
         Section {
+            HStack {
+                Text("副卡名称")
+                Spacer()
+                if !detectedName.isEmpty {
+                    Button("填入检测到的：\(detectedName)") { hideName = detectedName }
+                        .font(.footnote)
+                }
+            }
+            TextField("副卡运营商名（必填，如：中国联通）", text: $hideName)
+                .font(.footnote)
+                .autocorrectionDisabled()
+            Text("隐藏条目必须带运营商名（IPCCWatch 实测），否则 SpringBoard 可能忽略该覆盖。点「填入检测到的」自动取当前副卡名。")
+                .font(.caption2).foregroundStyle(.secondary)
+
             Button {
                 doHide()
             } label: {
@@ -161,17 +186,39 @@ struct SignalTabView: View {
     }
 
     private func doHide(disabled: Bool = false) {
+        let name = hideName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else {
+            alert = AlertMessage(title: "需要副卡名称", text: "隐藏条目必须带运营商名。点「填入检测到的」自动填入，或手动输入副卡名（如：中国联通）。")
+            return
+        }
+        store.diagnosticsName = name
         DispatchQueue.global().async {
             do {
-                try store.hide(disabled: disabled)
+                try store.hide(disabled: disabled, name: name)
                 store.refresh()
                 DispatchQueue.main.async {
-                    alert = AlertMessage(title: "已写入", text: "副卡隐藏档案已写入并校验（\(disabled ? "备用 disabled 形态" : "NOSTATUS 形态")）。点「注销」刷新 SpringBoard 后生效。")
+                    alert = AlertMessage(title: "已写入", text: "副卡隐藏档案已写入并校验（\(disabled ? "备用 disabled 形态" : "NOSTATUS+名称 形态")）。点「注销」刷新 SpringBoard 后生效。")
                 }
             } catch {
                 DispatchQueue.main.async {
                     alert = AlertMessage(title: "失败", text: error.localizedDescription)
                 }
+            }
+        }
+    }
+
+    private func detectCarrierName() {
+        DispatchQueue.global().async {
+            var names: [String] = []
+            let info = CTTelephonyNetworkInfo()
+            if let providers = info.serviceSubscriberCellularProviders {
+                for (_, carrier) in providers {
+                    if let n = carrier?.carrierName, !n.isEmpty { names.append(n) }
+                }
+            }
+            DispatchQueue.main.async {
+                detectedName = names.last ?? ""
+                if hideName.isEmpty, !detectedName.isEmpty { hideName = detectedName }
             }
         }
     }

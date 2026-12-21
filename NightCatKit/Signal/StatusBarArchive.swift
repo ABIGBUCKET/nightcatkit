@@ -306,11 +306,13 @@ enum StatusBarArchive {
         return encoded.isEmpty ? nil : encoded
     }
 
-    /// 旧版单功能：NOSTATUS 形态隐藏副卡（整份替换，其余条目透传实时数据）。
-    /// - NOSTATUS（enabled=true 其余全缺省）：HideSecond 研究形态。
-    /// - disabled（enabled=false）：与美化里 hideVPN 同款"条目禁用"模式，
-    ///   在 iOS 27 上验证过能让图标消失；作为 NOSTATUS 无效时的备用形态。
-    static func hideSecondaryData(disabled: Bool = false) -> Data {
+    /// 旧版单功能：隐藏副卡（整份替换，其余条目透传实时数据）。
+    /// - name 非空时写入 string 字段。IPCCWatch 实测路径表明：隐藏条目
+    ///   必须带运营商名（"名称为空时自动用当前副卡名"），纯 NOSTATUS
+    ///   （无名称）在部分机型上被 SpringBoard 视为无效覆盖 → 回退实时。
+    /// - disabled=true 走 enabled=false 的"条目禁用"形态（与美化 hideVPN
+    ///   同款，iOS 27 验证过能让图标消失）。
+    static func hideSecondaryData(disabled: Bool = false, name: String? = nil) -> Data {
         var objects: [BPValue] = [.string("$null")]
         func add(_ value: BPValue) -> Int {
             objects.append(value)
@@ -328,13 +330,19 @@ enum StatusBarArchive {
         let rootIndex = add(.dict([]))
         let dataIndex = add(.dict([]))
 
-        // The hide entry: enabled flag only, everything else omitted. Decoding
-        // an omitted key yields nil string / 0 displayValue / 0 status, which
-        // SpringBoard renders as "no secondary cellular item at all".
-        let hideEntry = add(.dict([
+        // The hide entry: enabled flag + optional carrier name, everything
+        // else omitted. Decoding an omitted key yields nil string / 0
+        // displayValue / 0 status, which SpringBoard renders as "no secondary
+        // cellular item at all".
+        var hidePairs: [(String, BPValue)] = [
             ("enabled", .bool(!disabled)),
-            ("$class", classUID("STStatusBarDataCellularEntry", cellularChain)),
-        ]))
+        ]
+        if let name, !name.isEmpty {
+            let idx = add(.string(String(name.prefix(64))))
+            hidePairs.append(("string", .uid(idx)))
+        }
+        hidePairs.append(("$class", classUID("STStatusBarDataCellularEntry", cellularChain)))
+        let hideEntry = add(.dict(hidePairs))
 
         objects[dataIndex] = .dict([
             ("secondaryCellularEntry", .uid(hideEntry)),

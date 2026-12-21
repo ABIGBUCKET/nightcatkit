@@ -484,4 +484,152 @@ final class CarrierStore: ObservableObject {
             throw error
         }
     }
+
+    // MARK: - 副卡省电（锁 IPCC · 版本号改写）
+
+    struct CarrierPrefsFile: Identifiable, Equatable {
+        let path: String
+        let name: String
+        var versionKey: String?
+        var version: String?
+        var id: String { path }
+    }
+
+    struct IPCCPrefsStatus: Equatable {
+        var files: [CarrierPrefsFile] = []
+        var bundlesLocked = false
+        var scanned = false
+    }
+
+    @Published private(set) var ipccPrefs = IPCCPrefsStatus()
+
+    private static let ipccPrefsDirs = [
+        carrierBundlesDir + "/Library/Preferences",
+        carrierBundlesDir + "/iPhone/Library/Preferences",
+        carrierBundlesDir,
+    ]
+    /// 版本号改写锁定标记（防重复追加）
+    private static let ipccSuffixMarker = ";nc"
+    private static let ipccBundleLockFlag = carrierBundlesDir + "/.nc_ipcc_locked"
+
+    /// 授权 Carrier Bundles 根目录（进程级 hotd0g），然后扫 preferences。
+    func refreshIPCCPrefs() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            var st = IPCCPrefsStatus()
+            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
+            var seen = Set<String>()
+            for dir in Self.ipccPrefsDirs {
+                for name in self.listDir(dir) where name.hasPrefix("com.apple.carrier_") && name.hasSuffix(".plist") {
+                    guard seen.insert(name).inserted else { continue }
+                    let path = dir + "/" + name
+                    var f = CarrierPrefsFile(path: path, name: name, versionKey: nil, version: nil)
+                    if let data = self.readFile(path),
+                       let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+                        for (key, value) in plist {
+                            if key.lowercased().contains("version"), let s = value as? String {
+                                f.versionKey = key
+                                f.version = s
+                                break
+                            }
+                            if key.lowercased().contains("version"), let n = value as? Int {
+                                f.versionKey = key
+                                f.version = String(n)
+                                break
+                            }
+                        }
+                    }
+                    st.files.append(f)
+                }
+                if !st.files.isEmpty { break }  // 命中第一个有效目录即可
+            }
+            var lockSt = stat()
+            st.bundlesLocked = lstat(Self.ipccBundleLockFlag, &lockSt) == 0
+            st.scanned = true
+            DispatchQueue.main.async {
+                self.ipccPrefs = st
+                self.log.append("[ipcc] 副卡省电：检测到 \(st.files.count) 份运营商 preferences\(st.bundlesLocked ? "（目录已锁定）" : "")")
+            }
+        }
+    }
+
+    /// 版本号改写：`mode` = "digit"（追加 1 位数字，主卡无服务时用）或
+    /// "letter"（追加英文字母，评论推荐写法）。先备份再写回。
+    func bumpIPCCVersion(_ file: CarrierPrefsFile, mode: String) throws {
+        try run("ipcc-version(\(mode))") {
+            guard let data = self.readFile(file.path),
+                  let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any]
+            else { throw CarrierError.io("读取 \(file.name) 失败") }
+            var mutable = plist
+            guard let key = file.versionKey, let old = file.version else {
+                throw CarrierError.io("\(file.name) 里没找到版本号键")
+            }
+            // 已带标记后缀 → 先剥掉再加新的，防越加越长
+            var base = old
+            if base.hasSuffix(Self.ipccSuffixMarker) {
+                base = String(base.dropLast(Self.ipccSuffixMarker.count))
+            }
+            let suffix: String
+            switch mode {
+            case "digit": suffix = "1" + Self.ipccSuffixMarker
+            case "letter": suffix = "A" + Self.ipccSuffixMarker
+            default: throw CarrierError.io("未知改写模式 \(mode)")
+            }
+            let newVersion = base + suffix
+            mutable[key] = newVersion
+            // 备份原文件（只备份原始版本，标记在尾部的不覆盖备份）
+            let backup = Self.backupDir + "/" + file.name + ".orig"
+            if !self.fm.fileExists(atPath: backup) {
+                try self.writeFile(backup, data, create: true)
+            }
+            let out = try PropertyListSerialization.data(fromPropertyList: mutable, format: .binary, options: 0)
+            _ = chmod(file.path, 0o644)
+            try self.writeFile(file.path, out, create: false)
+            guard let check = self.readFile(file.path), check == out else {
+                throw CarrierError.io("写后读校验失败：\(file.name)")
+            }
+            self.log.append("[ipcc] \(file.name) 版本号 \(old) → \(newVersion)（重启手机生效；若主卡无服务改用「追加数字」）")
+        }
+    }
+
+    /// 还原某份 preferences 的原始版本
+    func restoreIPCCVersion(_ file: CarrierPrefsFile) throws {
+        try run("ipcc-restore") {
+            let backup = Self.backupDir + "/" + file.name + ".orig"
+            guard let data = self.readFile(backup) else {
+                throw CarrierError.io("没有 \(file.name) 的备份")
+            }
+            _ = chmod(file.path, 0o644)
+            try self.writeFile(file.path, data, create: false)
+            self.log.append("[ipcc] \(file.name) 已还原原始版本")
+        }
+    }
+
+    /// 锁定 Carrier Bundles（0555）防系统重刷 IPCC；解锁恢复 0755。
+    func setIPCCBundleLocked(_ locked: Bool) throws {
+        try run(locked ? "ipcc-lock" : "ipcc-unlock") {
+            if locked {
+                if chmod(Self.carrierBundlesDir, 0o555) != 0 {
+                    throw CarrierError.io("chmod 0555: " + String(cString: strerror(errno)))
+                }
+                let flag = O_CREAT | O_WRONLY | O_TRUNC
+                let fd = open(Self.ipccBundleLockFlag, flag, 0o444)
+                if fd >= 0 { close(fd) }
+                var st = stat()
+                guard lstat(Self.carrierBundlesDir, &st) == 0, (st.st_mode & 0o777) == 0o555 else {
+                    throw CarrierError.io("权限回读校验失败")
+                }
+                self.log.append("[ipcc] Carrier Bundles 已锁定 0555（防系统重刷 IPCC，省电配置保住）")
+            } else {
+                _ = chmod(Self.carrierBundlesDir, 0o755)
+                unlink(Self.ipccBundleLockFlag)
+                self.log.append("[ipcc] Carrier Bundles 已解锁 0755")
+            }
+            var st2 = IPCCPrefsStatus()
+            st2.files = self.ipccPrefs.files
+            st2.bundlesLocked = locked
+            st2.scanned = true
+            DispatchQueue.main.async { self.ipccPrefs = st2 }
+        }
+    }
 }

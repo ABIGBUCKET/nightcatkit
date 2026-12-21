@@ -51,6 +51,8 @@ struct SecondStatus: Equatable {
     var hasBackup = false
     var backupDate: Date?
     var appliedDate: Date?
+    var appliedAction: String?
+    var appliedName: String?
     var groups: [String] = []
 }
 
@@ -185,6 +187,7 @@ final class SecondStore: ObservableObject {
     struct StateFile: Codable {
         var action: String
         var date: Date
+        var name: String?
     }
 
     private func writeState(_ state: StateFile) {
@@ -230,7 +233,10 @@ final class SecondStore: ObservableObject {
                     st.hasBackup = true
                     st.backupDate = modificationDate(StatusBarArchive.backupPath)
                 }
-                st.appliedDate = readState()?.date
+                let state = readState()
+                st.appliedDate = state?.date
+                st.appliedAction = state?.action
+                st.appliedName = state?.name
             }
         }
         DispatchQueue.main.async { [weak self] in
@@ -241,7 +247,7 @@ final class SecondStore: ObservableObject {
     /// Writes the hide profile. Replaces the whole archive — any previous
     /// overrides (from Facet / Nugget / other tools) are backed up first.
     /// `disabled` writes the enabled=false fallback shape instead of NOSTATUS.
-    func hide(disabled: Bool = false) throws {
+    func hide(disabled: Bool = false, name: String? = nil) throws {
         try run(disabled ? "hide(disabled)" : "hide") {
             try ensureBackupDir()
             // Back up the original archive once (do not overwrite an existing
@@ -251,14 +257,14 @@ final class SecondStore: ObservableObject {
                 try writeFile(StatusBarArchive.backupPath, original, create: true)
                 log.append("[backup] 原档案已备份到 .hidesecond/StatusBarOverrides.archive.orig")
             }
-            let payload = StatusBarArchive.hideSecondaryData(disabled: disabled)
+            let payload = StatusBarArchive.hideSecondaryData(disabled: disabled, name: name)
             try writeFile(StatusBarArchive.path, payload, create: true)
             // 读回校验：确认字节确实落盘（写失败时立刻暴露，不再无声回实时）
             guard let readback = readFile(StatusBarArchive.path), readback == payload else {
                 throw SecondError.io("写后读校验失败：StatusBarOverrides.archive")
             }
-            writeState(StateFile(action: disabled ? "hide-disabled" : "hide", date: Date()))
-            log.append("[write] 副卡隐藏档案已写入并校验（\(payload.count)B，\(disabled ? "disabled 形态" : "NOSTATUS 形态")）")
+            writeState(StateFile(action: disabled ? "hide-disabled" : "hide", date: Date(), name: name))
+            log.append("[write] 副卡隐藏档案已写入并校验（\(payload.count)B，\(disabled ? "disabled 形态" : "NOSTATUS+名称 形态")）")
         }
     }
 
@@ -282,7 +288,7 @@ final class SecondStore: ObservableObject {
             guard let readback = readFile(StatusBarArchive.path), readback == data else {
                 throw SecondError.io("写后读校验失败：StatusBarOverrides.archive")
             }
-            writeState(StateFile(action: "beautify", date: Date()))
+            writeState(StateFile(action: "beautify", date: Date(), name: nil))
             log.append("[write] 美化档案已写入并校验（\(data.count)B）")
         }
     }
@@ -301,7 +307,7 @@ final class SecondStore: ObservableObject {
                 }
                 log.append("[restore] 无备份（此前没有覆盖档案），已直接删除隐藏档案")
             }
-            writeState(StateFile(action: "restore", date: Date()))
+            writeState(StateFile(action: "restore", date: Date(), name: nil))
         }
     }
 
@@ -324,6 +330,9 @@ final class SecondStore: ObservableObject {
 
     // MARK: - 诊断导出
 
+    /// 诊断比对用的名称参数（与最近一次写入一致，UI 设置；默认 nil 即纯缺省形态）
+    var diagnosticsName: String? = nil
+
     /// 把磁盘上的覆盖档案现状打包成文本（进剪贴板，远程判读用）：
     /// 主档案大小/mtime/解析出的副卡条目形态/hex 头部、备份档案、state.json。
     func exportDiagnostics() -> String {
@@ -342,12 +351,12 @@ final class SecondStore: ObservableObject {
         if lstat(StatusBarArchive.path, &st) == 0 {
             out += "main: size=\(st.st_size) mtime=\(mtime(st.st_mtimespec.tv_sec)) mode=\(String(st.st_mode & 0o7777, radix: 8))\n"
             if let data = readFile(StatusBarArchive.path) {
-                let nostatus = StatusBarArchive.hideSecondaryData()
-                let disabled = StatusBarArchive.hideSecondaryData(disabled: true)
                 let parsed = StatusBarArchive.secondaryState(from: data)
                 var shape = "unparseable"
-                if data == nostatus { shape = "NOSTATUS(ours)" }
-                else if data == disabled { shape = "DISABLED(ours)" }
+                if data == StatusBarArchive.hideSecondaryData() { shape = "NOSTATUS(ours)" }
+                else if data == StatusBarArchive.hideSecondaryData(disabled: true) { shape = "DISABLED(ours)" }
+                else if data == StatusBarArchive.hideSecondaryData(name: diagnosticsName) { shape = "NOSTATUS+NAME(ours)" }
+                else if data == StatusBarArchive.hideSecondaryData(disabled: true, name: diagnosticsName) { shape = "DISABLED+NAME(ours)" }
                 else if let p = parsed { shape = "other: entry=\(p.entryPresent) enabled=\(p.enabled) name=\(p.name ?? "-")" }
                 out += "mainShape: \(shape)\n"
                 out += "mainHex0_192: \(data.prefix(192).map { String(format: "%02x", $0) }.joined())\n"

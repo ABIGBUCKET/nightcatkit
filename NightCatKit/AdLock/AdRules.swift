@@ -107,6 +107,14 @@ enum AdRules {
         // 通用 SDK 缓存
         .init(id: "xh1", label: "XHLaunchAd 通用缓存", relativePath: "Library/Caches/LaunchAdCache", kind: .directory, risky: false),
         .init(id: "jw1", label: "JWLaunchAd 通用缓存", relativePath: "Library/Caches/JWLaunchAdCache", kind: .directory, risky: false),
+        // === 扩充（源自 Erosion 修复版 muzifafa/adlock-hotd0g 规则表）===
+        .init(id: "zh4", label: "知乎启动广告缓存 (LaunchAdCache)", relativePath: "Library/Caches/LaunchAdCache", kind: .directory, risky: false),
+        .init(id: "mt3", label: "美团开屏 (SplashAd)", relativePath: "Library/Caches/SplashAd", kind: .directory, risky: false),
+        .init(id: "dp3", label: "大众点评开屏 (SplashAd)", relativePath: "Library/Caches/SplashAd", kind: .directory, risky: false),
+        .init(id: "tb6", label: "淘宝开屏 (Documents SplashAd)", relativePath: "Documents/SplashAd", kind: .directory, risky: false),
+        .init(id: "tx1b", label: "腾讯广告缓存 TAD (Documents)", relativePath: "Documents/TADCache", kind: .directory, risky: false),
+        .init(id: "bd2b", label: "贴吧百青藤 (BaiduMobAd)", relativePath: "Library/Caches/BaiduMobAd", kind: .directory, risky: false),
+        .init(id: "amap2", label: "高德开屏 (SplashAd)", relativePath: "Library/Caches/SplashAd", kind: .directory, risky: false),
     ]
 
     /// 默认种子白名单（已知锁死会闪退的目标的 bundleID 集为空表，

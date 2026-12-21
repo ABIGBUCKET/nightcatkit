@@ -27,12 +27,13 @@ struct FiveGTabView: View {
                 plmnSection
                 featureSection
                 actionSection
+                ipccSection
                 logSection
                 noteSection
             }
             .navigationTitle("QPE 5G 工具")
             .refreshable { store.refresh(plmn: plmn) }
-            .onAppear { store.refresh(plmn: plmn) }
+            .onAppear { store.refresh(plmn: plmn); store.refreshIPCCPrefs() }
             .alert("重启后生效", isPresented: $showRebootTip) {
                 Button("好的", role: .cancel) {}
             } message: {
@@ -209,6 +210,70 @@ struct FiveGTabView: View {
 
     private var confirmLockText: String {
         store.status.dirLocked ? "解锁权限（0755/0644）" : "锁定权限（0555/0444）"
+    }
+
+    // MARK: - 副卡省电（锁 IPCC）
+
+    @State private var ipccConfirmLock = false
+
+    private var ipccSection: some View {
+        Section {
+            if store.ipccPrefs.files.isEmpty {
+                Button("检测运营商配置文件") { store.refreshIPCCPrefs() }
+                    .disabled(store.busy)
+                if store.ipccPrefs.scanned {
+                    Text("没找到 com.apple.carrier_*.plist（本机可能只有单卡或结构不同）")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } else {
+                ForEach(store.ipccPrefs.files) { file in
+                    ipccFileRow(file)
+                }
+                Button(store.ipccPrefs.bundlesLocked ? "解锁 Carrier Bundles（0755）" : "锁定 Carrier Bundles（0555）") {
+                    if store.ipccPrefs.bundlesLocked {
+                        tryRun { try store.setIPCCBundleLocked(false) }
+                    } else {
+                        ipccConfirmLock = true
+                    }
+                }
+                .disabled(store.busy)
+            }
+        } header: {
+            Text("副卡省电（锁 IPCC）")
+        } footer: {
+            Text("原理：锁定 IPCC 后改副卡配置的版本号，让系统不再自动重刷运营商配置，副卡更省电。改「追加英文」若导致主卡无服务，改用「追加数字」。改完重启手机生效。")
+        }
+        .alert("锁定 Carrier Bundles？", isPresented: $ipccConfirmLock) {
+            Button("锁定（0555）", role: .destructive) {
+                tryRun { try store.setIPCCBundleLocked(true) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("锁定后系统无法重刷 IPCC（省电配置保住）；换卡 / 刷 IPCC 前先解锁。")
+        }
+    }
+
+    @ViewBuilder
+    private func ipccFileRow(_ file: CarrierStore.CarrierPrefsFile) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(file.name).font(.system(size: 12, design: .monospaced))
+            if let key = file.versionKey, let v = file.version {
+                Text("\(key) = \(v)").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("未找到版本号键").font(.caption).foregroundStyle(.orange)
+            }
+            HStack {
+                Button("追加数字") { tryRun { try store.bumpIPCCVersion(file, mode: "digit") } }
+                    .buttonStyle(.bordered).controlSize(.small)
+                Button("追加英文") { tryRun { try store.bumpIPCCVersion(file, mode: "letter") } }
+                    .buttonStyle(.bordered).controlSize(.small)
+                Button("还原") { tryRun { try store.restoreIPCCVersion(file) } }
+                    .buttonStyle(.bordered).controlSize(.small)
+                Spacer()
+                Text("主卡无服务 → 用「追加数字」")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
     }
 
     // MARK: - 日志与说明

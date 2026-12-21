@@ -42,6 +42,8 @@ final class AdLockStore: ObservableObject {
     @Published private(set) var scannedContainers = 0
     @Published private(set) var lastScanError: String?
     @Published private(set) var progressText = ""
+    @Published private(set) var customPaths: [String] = []
+    private static let customPathsKey = "nightcat.adBlocker.customPaths.v1"
     @Published var lockRiskyTargets = UserDefaults.standard.bool(forKey: AdLockStore.riskyUnlockKey) {
         didSet { UserDefaults.standard.set(lockRiskyTargets, forKey: Self.riskyUnlockKey) }
     }
@@ -50,6 +52,28 @@ final class AdLockStore: ObservableObject {
 
     init(log: LogStore = .shared) {
         self.log = log
+        customPaths = UserDefaults.standard.stringArray(forKey: AdLockStore.customPathsKey) ?? []
+    }
+
+    // MARK: - 自定义路径
+
+    func addCustomPath(_ raw: String) {
+        var p = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if p.hasPrefix("/var/") { p = "/private" + p }
+        guard p.hasPrefix("/private/var/mobile/"), !p.contains(".."), !p.hasSuffix("/") else {
+            log.append("[adlock] 自定义路径无效（需 /private/var/mobile/ 下的绝对路径）：\(raw)")
+            return
+        }
+        var set = Set(customPaths); set.insert(p)
+        customPaths = Set(customPaths).union([p]).sorted()
+        UserDefaults.standard.set(customPaths, forKey: Self.customPathsKey)
+        log.append("[adlock] 已添加自定义路径：\(p)（下次扫描生效）")
+    }
+
+    func removeCustomPath(_ path: String) {
+        customPaths.removeAll { $0 == path }
+        UserDefaults.standard.set(customPaths, forKey: Self.customPathsKey)
+        hits.removeAll { $0.containerKind == "自定义" && $0.containerPath + "/" + $0.relativePath == path }
     }
 
     // MARK: - 白名单 / 锁定记录
@@ -97,6 +121,11 @@ final class AdLockStore: ObservableObject {
                     ("/private/var/mobile/Containers/Shared/AppGroup", "AppGroup"),
                 ]
                 for (root, kind) in roots {
+                    // 父目录一次授权：hotd0g grant 是进程级沙盒扩展，覆盖整棵
+                    // 子树 —— 300 个容器只授权 1 次，不再逐容器空转。
+                    let parentLease = GXCustomizationAccess.acquirePath(root)
+                    let parentGranted = parentLease >= 0
+                    if parentLease > 0 { defer { worse_query_release(parentLease) } }
                     let entries = Self.listDir(root)
                     for uuid in entries {
                         let path = root + "/" + uuid
@@ -108,11 +137,36 @@ final class AdLockStore: ObservableObject {
                             self.progressText = "已扫描 \(containers) 个容器…"
                         }
                         self.scanContainer(path: path, kind: kind, id: id, name: name,
-                                           into: &hits, usable: &usable, skipped: &skipped)
+                                           into: &hits, usable: &usable, skipped: &skipped,
+                                           parentGranted: parentGranted)
                     }
                 }
             } catch {
                 scanError = error.localizedDescription
+            }
+
+            // 自定义路径：逐个检查（父目录授权 + lstat）
+            for cp in self.customPaths {
+                let slash = cp.range(of: "/", options: .backwards)
+                guard let slash else { continue }
+                let parent = String(cp[..<slash.lowerBound])
+                let leaf = String(cp[slash.upperBound...])
+                let lease = GXCustomizationAccess.acquirePath(parent)
+                guard lease >= 0 else {
+                    self.log.append("[adlock] 自定义路径无权限：\(cp)")
+                    continue
+                }
+                worse_query_release(lease)  // hotd0g 进程级授权保持有效，worse_query handle 直接释放
+                var cst = stat()
+                guard lstat(cp, &cst) == 0 else { continue }
+                let rule = AdRule(id: "custom-\(cp)", label: "自定义 (\(leaf))",
+                                  relativePath: leaf, kind: (cst.st_mode & S_IFMT) == S_IFDIR ? .directory : .jsonConfig,
+                                  risky: false)
+                var hit = self.makeHit(rule: rule, containerKind: "自定义",
+                                       containerID: "custom", containerName: "自定义路径",
+                                       containerPath: parent)
+                self.fill(&hit, at: cp, st: cst)
+                hits.append(hit)
             }
 
             DispatchQueue.main.async {
@@ -157,13 +211,17 @@ final class AdLockStore: ObservableObject {
     }
 
     private func scanContainer(path: String, kind: String, id: String, name: String,
-                               into hits: inout [AdHit], usable: inout Bool, skipped: inout Int) {
-        let lease = GXCustomizationAccess.acquirePath(path)
-        guard lease >= 0 else {
-            skipped += 1
-            return
+                               into hits: inout [AdHit], usable: inout Bool, skipped: inout Int,
+                               parentGranted: Bool = false) {
+        var lease: Int64 = -1
+        if !parentGranted {
+            lease = GXCustomizationAccess.acquirePath(path)
+            guard lease >= 0 else {
+                skipped += 1
+                return
+            }
+            if lease > 0 { defer { worse_query_release(lease) } }
         }
-        defer { worse_query_release(lease) }
         usable = true
 
         for rule in AdRules.all {
