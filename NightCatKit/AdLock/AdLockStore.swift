@@ -181,6 +181,40 @@ final class AdLockStore: ObservableObject {
         }
     }
 
+    /// 目录 + 文件全部条目名（泛匹配浅扫用）
+    private static func listEntries(_ dir: String) -> [String] {
+        guard let dh = opendir(dir) else { return [] }
+        defer { closedir(dh) }
+        var out: [String] = []
+        while let entry = readdir(dh) {
+            let name = withUnsafeBytes(of: entry.pointee.d_name) {
+                String(cString: $0.bindMemory(to: CChar.self).baseAddress!)
+            }
+            if name == "." || name == ".." { continue }
+            out.append(name)
+        }
+        return out
+    }
+
+    /// Erosion 泛匹配浅扫：目录/文件名按 SDK 名表与 token 启发式分类
+    private static func genericWalk(_ dir: String, depth: Int, maxDepth: Int,
+                                    _ body: (_ full: String, _ name: String, _ isDir: Bool) -> Void) {
+        guard depth <= maxDepth else { return }
+        for name in listEntries(dir) {
+            guard !name.hasPrefix(".") else { continue }
+            if AdRules.neverTouchNames.contains(name.lowercased()) { continue }
+            let full = dir + "/" + name
+            var st = stat()
+            guard lstat(full, &st) == 0 else { continue }
+            if (st.st_mode & S_IFMT) == S_IFDIR {
+                body(full, name, true)
+                if depth < maxDepth { genericWalk(full, depth + 1, maxDepth, body) }
+            } else {
+                body(full, name, false)
+            }
+        }
+    }
+
     private static func listDir(_ dir: String) -> [String] {
         guard let dh = opendir(dir) else { return [] }
         defer { closedir(dh) }
@@ -213,6 +247,12 @@ final class AdLockStore: ObservableObject {
     private func scanContainer(path: String, kind: String, id: String, name: String,
                                into hits: inout [AdHit], usable: inout Bool, skipped: inout Int,
                                parentGranted: Bool = false) {
+        // 容器保护：自身 / 系统 / 代理 VPN 工具共享组（照搬 Erosion）
+        if AdRules.shouldSkipContainer(identifier: id, isAppGroup: kind == "AppGroup",
+                                       selfBundlePrefix: "com.nightcat.kit") {
+            skipped += 1
+            return
+        }
         var lease: Int64 = -1
         if !parentGranted {
             lease = GXCustomizationAccess.acquirePath(path)
@@ -224,28 +264,61 @@ final class AdLockStore: ObservableObject {
         }
         usable = true
 
-        for rule in AdRules.all {
+        var seen = Set<String>()
+        func addHit(_ rule: AdRule) {
+            guard seen.insert(rule.relativePath).inserted else { return }
             let full = path + "/" + rule.relativePath
             var st = stat()
-            guard lstat(full, &st) == 0 else { continue }
+            guard lstat(full, &st) == 0 else { return }  // 只报磁盘上真实存在的
             var hit = self.makeHit(rule: rule, containerKind: kind, containerID: id,
                                    containerName: name, containerPath: path)
             self.fill(&hit, at: full, st: st)
             hits.append(hit)
         }
 
-        // 通用配置文件特征（Library/Caches 与 Documents 下）
-        for base in ["Library/Caches", "Documents"] {
-            for (configName, format) in AdRules.genericConfigNames {
-                let full = path + "/" + base + "/" + configName
-                var st = stat()
-                guard lstat(full, &st) == 0 else { continue }
-                let rule = AdRule(id: "generic-\(configName)", label: "通用开屏配置 (\(configName))",
-                                  relativePath: base + "/" + configName, kind: format, risky: false)
-                var hit = self.makeHit(rule: rule, containerKind: kind, containerID: id,
-                                       containerName: name, containerPath: path)
-                self.fill(&hit, at: full, st: st)
-                hits.append(hit)
+        // —— 第 1 层：per-app 精确表（kind 按磁盘类型推断）——
+        for entry in AdRules.perAppPaths[id.lowercased()] ?? [] {
+            let full = path + "/" + entry.relativePath
+            var st = stat()
+            guard lstat(full, &st) == 0 else { continue }
+            let isDir = (st.st_mode & S_IFMT) == S_IFDIR
+            let k: AdRule.Kind = isDir ? .directory
+                : (((entry.relativePath as NSString).pathExtension.lowercased() == "json") ? .jsonConfig : .plistConfig)
+            addHit(AdRule(id: "app-\(id)|\(entry.relativePath)", label: entry.label,
+                          relativePath: entry.relativePath, kind: k, risky: entry.risky))
+        }
+
+        // —— 第 2 层：Erosion 泛匹配浅扫 ——
+        let maxDepth = kind == "AppGroup" ? AdRules.appGroupScanMaxDepth : AdRules.shallowScanMaxDepth
+        let walkRoots: [String] = kind == "AppGroup"
+            ? [path]
+            : AdRules.shallowScanRoots.map { path + "/" + $0 }
+        for root in walkRoots {
+            Self.genericWalk(root, depth: 1, maxDepth: maxDepth) { full, name, isDir in
+                let rel = full.hasPrefix(path + "/") ? String(full.dropFirst(path.count + 1)) : name
+                if isDir {
+                    if let label = AdRules.classifyDirectory(name: name) {
+                        addHit(AdRule(id: "gen-\(id)|\(rel)", label: label,
+                                      relativePath: rel, kind: .directory, risky: false))
+                    }
+                } else if let label = AdRules.classifyConfigFile(name: name) {
+                    let ext = (name as NSString).pathExtension.lowercased()
+                    addHit(AdRule(id: "gen-\(id)|\(rel)", label: label,
+                                  relativePath: rel,
+                                  kind: ext == "json" ? .jsonConfig : .plistConfig,
+                                  risky: false))
+                }
+            }
+        }
+
+        // —— 第 3 层：旧精确表 + 通用配置文件名兜底（addHit 幂等去重）——
+        for rule in AdRules.all {
+            addHit(rule)
+        }
+        for (configName, format) in AdRules.genericConfigNames {
+            for base in ["Library/Caches", "Documents"] {
+                addHit(AdRule(id: "generic-\(configName)", label: "通用开屏配置 (\(configName))",
+                              relativePath: base + "/" + configName, kind: format, risky: false))
             }
         }
     }

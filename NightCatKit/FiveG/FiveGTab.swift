@@ -25,7 +25,6 @@ struct FiveGTabView: View {
             Form {
                 statusSection
                 plmnSection
-                featureSection
                 actionSection
                 ipccSection
                 logSection
@@ -134,47 +133,39 @@ struct FiveGTabView: View {
                     .foregroundColor(.secondary)
                     .font(.footnote)
             }
-        } header: {
-            Text("第 1 步 · 选择运营商，扫描文件")
-        } footer: {
-            Text("先用预设选运营商（46001 = 中国联通），点「扫描 Overlay 文件」列出可改的文件并勾选（一般全选）。eSIM 副卡请点「使用手机当前检测到的」最保险。")
-        }
-    }
 
-    // MARK: - 特征开关
-
-    private var featureSection: some View {
-        Section {
             Toggle(isOn: $freeRoaming) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("免漫游").font(.body.bold())
-                    Text("写入 IntlDataRoamingAllowed（国内 PLMN 全表）：不打开数据漫游开关也能漫游上网")
+                    Text("不打开数据漫游开关也能漫游上网")
                         .font(.caption).foregroundColor(.secondary)
                 }
             }
             Toggle(isOn: $standalone5G) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("独立 5G（SA）").font(.body.bold())
-                    Text("写入 Show5GStandaloneSwitch / Supports5GStandalone / Enable5GStandaloneByDefault")
+                    Text("给这张卡开 5G：设置 → 蜂窝网络 → 蜂窝数据选项里出现「独立 5G」开关")
                         .font(.caption).foregroundColor(.secondary)
                 }
             }
             Toggle(isOn: $voNR) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("5G 高清通话（VoNR）").font(.body.bold())
-                    Text("写入 ShowVoNRSwitch / SupportsVoNR / EnableVoNRByDefault")
+                    Text("5G 下直接打高清电话，不用回落 4G")
                         .font(.caption).foregroundColor(.secondary)
                 }
             }
             Toggle(isOn: $show5GA) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("状态栏 5G+（进阶）").font(.body.bold())
-                    Text("DataIndicatorOverrideForNRMmwave=NRPlus，NR 载波聚合时显示 5G+；不需要就保持关")
+                    Text("状态栏显示 5G+（进阶）").font(.body.bold())
+                    Text("NR 载波聚合时状态栏显示 5G+；不需要就保持关")
                         .font(.caption).foregroundColor(.secondary)
                 }
             }
         } header: {
-            Text("第 2 步 · 选择要开启的功能")
+            Text("运营商与功能")
+        } footer: {
+            Text("选运营商（46001 = 中国联通）→ 扫描 → 勾选文件（一般全选，文件名里的号码就是卡对应的运营商）→ 开功能 → 下面点「应用更改」。eSIM 副卡请点「使用手机当前检测到的」最保险。改完重启手机生效。")
         }
     }
 
@@ -202,7 +193,7 @@ struct FiveGTabView: View {
             Button(confirmLockText) { confirmLock = !store.status.dirLocked }
                 .disabled(store.busy || !store.status.overlayReachable)
         } header: {
-            Text("第 3 步 · 写入与恢复")
+            Text("写入与恢复")
         } footer: {
             Text("写入后必须重启手机才生效；「锁定权限」可防止重启后配置被系统重写。")
         }
