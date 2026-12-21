@@ -1,12 +1,207 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-//  ContentView.swift
-//  QPE 5G 工具主界面。
+//  FiveGTab.swift
+//  QPE 5G 工具主界面（v1.6：一键化，手动选项全部收进「高级选项」）。
 //
 
 import SwiftUI
 
 struct FiveGTabView: View {
+    @StateObject private var store = CarrierStore.shared
+    @ObservedObject private var log = LogStore.shared
+
+    @AppStorage("qpe5g.plmn") private var plmn = "46001"
+    @State private var showRebootTip = false
+    @State private var tipText = ""
+    @State private var confirmPower = false
+
+    /// 实际使用的 PLMN：已保存的默认值（46001）匹配不上 overlay 文件时，
+    /// 自动改用手机当前检测到的运营商代码。
+    private var effectivePLMN: String {
+        if !plmn.isEmpty, store.status.files.contains(where: { $0.matched }) { return plmn }
+        if let d = store.status.detectedPLMNs.first, !d.isEmpty { return d }
+        return plmn.isEmpty ? "46001" : plmn
+    }
+
+    private var plmnLabel: String {
+        let p = effectivePLMN
+        if let hit = OverlayKeys.commonPLMNs.first(where: { $0.plmn == p }) { return "\(hit.label)（\(p)）" }
+        return "自定义运营商 \(p)"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                statusSection
+                oneClickSection
+                powerSection
+                advancedSection
+                logSection
+                noteSection
+            }
+            .navigationTitle("QPE 5G 工具")
+            .refreshable { store.refresh(plmn: plmn) }
+            .onAppear {
+                store.refresh(plmn: plmn)
+                store.refreshIPCCPrefs()
+            }
+            .alert("已写入，重启手机生效", isPresented: $showRebootTip) {
+                Button("好的", role: .cancel) {}
+            } message: {
+                Text(tipText)
+            }
+            .alert("一键副卡省电？", isPresented: $confirmPower) {
+                Button("开始（改写并锁定）", role: .destructive) { runPowerSave() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("将改写运营商配置的版本号，再把 Carrier Bundles 锁成只读（0555），重启手机后生效。\n\n如果重启后主卡无服务：重新打开本 App →「高级选项」→ 对配置点「追加数字」或「还原」。")
+            }
+        }
+    }
+
+    // MARK: - 状态卡（只留 3 行）
+
+    private var statusSection: some View {
+        Section {
+            LabeledRow("系统版本", store.status.osSupported ? "iOS 27+ ✔" : "不支持（需 iOS 27+）",
+                       ok: store.status.osSupported)
+            LabeledRow("沙盒逃逸", store.status.escapeUsable ? "可用 ✔" : "不可用",
+                       ok: store.status.escapeUsable)
+            LabeledRow("Overlay 目录", store.status.overlayReachable ? "可达 ✔" : "不可达",
+                       ok: store.status.overlayReachable)
+        } header: {
+            Text("状态")
+        } footer: {
+            if !store.status.osSupported {
+                Text("本工具只支持 iOS 27 及以上。").foregroundStyle(.red)
+            } else if !store.status.escapeUsable {
+                Text("沙盒逃逸不可用：请确认用 SideStore / AltStore / Feather 侧载且签名保留了 group.com.nightcat.kit。").foregroundStyle(.red)
+            }
+        }
+    }
+
+    // MARK: - 一键开启 5G
+
+    private var oneClickSection: some View {
+        Section {
+            Button {
+                runOneClick()
+            } label: {
+                Label("一键开启 5G（推荐）", systemImage: "antenna.radiowaves.left.and.right")
+                    .frame(maxWidth: .infinity)
+                    .bold()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(store.busy || !store.status.escapeUsable)
+
+            if store.busy {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在处理…").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("运营商：\(plmnLabel)").font(.footnote)
+                Text("会自动勾好要改的文件，写入：独立 5G 开 · 5G 高清通话 开 · 免漫游 开 · 状态栏 5G+ 关")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("步骤：① 点上面按钮 → ② 重启手机 → ③ 打开 设置 → 蜂窝网络 → 蜂窝数据选项，这里会出现「独立 5G」开关（这就是卡 5G 功能），打开即可。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("一键开启 5G")
+        } footer: {
+            Text("只需要点这一个按钮。想手动选运营商 / 勾文件 / 调开关 / 还原备份，进下面「高级选项」。")
+        }
+    }
+
+    // MARK: - 一键副卡省电
+
+    private var powerSection: some View {
+        Section {
+            Button {
+                confirmPower = true
+            } label: {
+                Label(store.ipccPrefs.bundlesLocked ? "一键省电（已锁定，可重申）" : "一键省电（锁定副卡配置）",
+                      systemImage: "battery.75percent")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(store.busy || !store.status.escapeUsable)
+
+            Text(store.ipccPrefs.files.isEmpty
+                 ? "还未检测到运营商配置（点刷新或稍候）"
+                 : "检测到 \(store.ipccPrefs.files.count) 份配置 · \(store.ipccPrefs.bundlesLocked ? "已锁定 0555" : "未锁定")")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Text("副卡省电")
+        } footer: {
+            Text("一键做两件事：给运营商配置的版本号追加英文、把 Carrier Bundles 锁成只读（0555）防系统重刷配置；重启手机后生效。若主卡无服务：进「高级选项」改成「追加数字」或还原。")
+        }
+    }
+
+    // MARK: - 高级选项入口
+
+    private var advancedSection: some View {
+        Section {
+            NavigationLink {
+                FiveGAdvancedView()
+            } label: {
+                Label("高级选项（手动设置 / 还原 / 权限锁）", systemImage: "gearshape")
+            }
+        } footer: {
+            Text("平时不用进。里面是手动选运营商、勾文件、4 个开关、恢复备份、锁定 Overlay 目录、逐份改写 IPCC。")
+        }
+    }
+
+    // MARK: - 日志与风险
+
+    private var logSection: some View {
+        LogSection(header: "日志")
+    }
+
+    private var noteSection: some View {
+        Section("须知") {
+            Text("所有 5G 改动写入后都要**重启手机**才生效（CommCenter 只在开机时读取配置）。")
+                .font(.footnote).foregroundStyle(.secondary)
+            Text("修改运营商配置有断网 / 无服务风险；写之前会自动备份，可进「高级选项」点「还原备份」恢复。风险自负。")
+                .font(.footnote).foregroundStyle(.red)
+        }
+    }
+
+    // MARK: - 一键动作
+
+    private func runOneClick() {
+        let target = effectivePLMN
+        if target != plmn { plmn = target }
+        do {
+            try store.applyRecommended(plmn: target)
+            tipText = "已按推荐设置写入运营商 \(target)。\n\n现在请重启手机，重启后到 设置 → 蜂窝网络 → 蜂窝数据选项 检查并打开「独立 5G」（卡 5G 就是它）。"
+            showRebootTip = true
+        } catch {
+            log.append("[err] \(error.localizedDescription)")
+            tipText = "写入失败：\(error.localizedDescription)\n\n可以重新扫一下页面，或进「高级选项」手动操作。"
+            showRebootTip = true
+        }
+    }
+
+    private func runPowerSave() {
+        do {
+            try store.applyIPCCPowerSave()
+            tipText = "副卡省电已写入（版本号追加英文 + 锁定 0555）。\n\n重启手机后生效。若主卡无信号/无服务：进「高级选项」→ 对配置点「追加数字」或「还原」。"
+            showRebootTip = true
+        } catch {
+            log.append("[err] \(error.localizedDescription)")
+            tipText = "省电写入失败：\(error.localizedDescription)"
+            showRebootTip = true
+        }
+    }
+}
+
+// MARK: - 高级选项（原手动界面）
+
+struct FiveGAdvancedView: View {
     @StateObject private var store = CarrierStore.shared
     @ObservedObject private var log = LogStore.shared
 
@@ -19,83 +214,66 @@ struct FiveGTabView: View {
     @State private var showRebootTip = false
     @State private var confirmRestore = false
     @State private var confirmLock: Bool?
+    @State private var ipccConfirmLock = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                statusSection
-                plmnSection
-                actionSection
-                ipccSection
-                logSection
-                noteSection
-            }
-            .navigationTitle("QPE 5G 工具")
-            .refreshable { store.refresh(plmn: plmn) }
-            .onAppear { store.refresh(plmn: plmn); store.refreshIPCCPrefs() }
-            .alert("重启后生效", isPresented: $showRebootTip) {
-                Button("好的", role: .cancel) {}
-            } message: {
-                Text("已写入 overlay。CommCenter 只在开机时读取运营商配置，请**重启手机**；重启后到 设置→蜂窝网络 检查独立5G/VoNR 开关与漫游状态。")
-            }
-            .alert("确认还原？", isPresented: $confirmRestore) {
-                Button("还原备份", role: .destructive) { tryRun { try store.restore() } }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("将把 Overlay 里已备份的原版文件写回，并解除权限锁。")
-            }
-            .alert(confirmLock == nil ? "" : (confirmLock! ? "锁定 Overlay？" : "解锁 Overlay？"),
-                   isPresented: Binding(get: { confirmLock != nil }, set: { if !$0 { confirmLock = nil } })) {
-                if let lock = confirmLock {
-                    Button(lock ? "锁定" : "解锁", role: lock ? .destructive : .none) {
-                        tryRun { try store.setLocked(lock) }
-                    }
-                    Button("取消", role: .cancel) {}
+        Form {
+            infoSection
+            plmnSection
+            actionSection
+            ipccSection
+            noteSection
+        }
+        .navigationTitle("高级选项")
+        .refreshable { store.refresh(plmn: plmn) }
+        .onAppear { store.refresh(plmn: plmn); store.refreshIPCCPrefs() }
+        .alert("重启后生效", isPresented: $showRebootTip) {
+            Button("好的", role: .cancel) {}
+        } message: {
+            Text("已写入 Overlay。CommCenter 只在开机时读取运营商配置，请**重启手机**；重启后到 设置 → 蜂窝网络 检查独立 5G / VoNR 开关。")
+        }
+        .alert("确认还原？", isPresented: $confirmRestore) {
+            Button("还原备份", role: .destructive) { tryRun { try store.restore() } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将把 Overlay 里已备份的原版文件写回，并解除权限锁。")
+        }
+        .alert(confirmLock == nil ? "" : (confirmLock! ? "锁定 Overlay？" : "解锁 Overlay？"),
+               isPresented: Binding(get: { confirmLock != nil }, set: { if !$0 { confirmLock = nil } })) {
+            if let lock = confirmLock {
+                Button(lock ? "锁定" : "解锁", role: lock ? .destructive : .none) {
+                    tryRun { try store.setLocked(lock) }
                 }
-            } message: {
-                Text(confirmLock == true
-                     ? "锁定后 CommCenter 重启时无法重写 overlay（保配置）；下次刷 IPCC 或还原前需先解锁。"
-                     : "解锁后重启，CommCenter 可能重写 overlay，改动会丢失。")
+                Button("取消", role: .cancel) {}
             }
+        } message: {
+            Text(confirmLock == true
+                 ? "锁定后 CommCenter 重启时无法重写 overlay（保配置）；下次刷 IPCC 或还原前需先解锁。"
+                 : "解锁后重启，CommCenter 可能重写 overlay，改动会丢失。")
+        }
+        .alert("锁定 Carrier Bundles？", isPresented: $ipccConfirmLock) {
+            Button("锁定（0555）", role: .destructive) {
+                tryRun { try store.setIPCCBundleLocked(true) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("锁定后系统无法重刷 IPCC（省电配置保住）；换卡 / 刷 IPCC 前先解锁。")
         }
     }
 
-    // MARK: - 状态卡
+    // MARK: 信息（原高级信息子页）
 
-    private var statusSection: some View {
-        Section {
-            LabeledRow("系统版本", store.status.osSupported ? "iOS 27+ ✔" : "不支持（需 iOS 27+）",
-                       ok: store.status.osSupported)
-            LabeledRow("沙盒逃逸", store.status.escapeUsable ? "可用 ✔" : "不可用",
-                       ok: store.status.escapeUsable)
-            LabeledRow("Overlay 目录", store.status.overlayReachable
-                       ? "可达 ✔" : "不可达",
-                       ok: store.status.overlayReachable)
-            NavigationLink("高级信息（权限锁 / 备份 / PLMN / App Group）") {
-                List {
-                    Section("Overlay") {
-                        LabeledRow("权限锁", store.status.dirLocked ? "已锁定 \(store.status.dirMode)" : "未锁定", ok: true)
-                        LabeledRow("备份份数", "\(store.status.backupCount)", ok: true)
-                    }
-                    if !store.status.detectedPLMNs.isEmpty {
-                        Section("检测到 PLMN") {
-                            ForEach(store.status.detectedPLMNs, id: \.self) { p in
-                                Text(p)
-                            }
-                        }
-                    }
-                    if !store.status.groups.isEmpty {
-                        Section("App Group") {
-                            ForEach(store.status.groups, id: \.self) { g in
-                                Text(g)
-                            }
-                        }
-                    }
-                }
-                .navigationTitle("高级信息")
+    private var infoSection: some View {
+        Section("Overlay 信息") {
+            LabeledRow("权限锁", store.status.dirLocked ? "已锁定 \(store.status.dirMode)" : "未锁定", ok: true)
+            LabeledRow("备份份数", "\(store.status.backupCount)", ok: true)
+            if !store.status.detectedPLMNs.isEmpty {
+                LabeledRow("检测到 PLMN", store.status.detectedPLMNs.joined(separator: " / "), ok: true)
             }
-        } header: {
-            Text("状态")
+            if !store.status.groups.isEmpty {
+                Text("App Group：\(store.status.groups.joined(separator: ", "))")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -163,9 +341,9 @@ struct FiveGTabView: View {
                 }
             }
         } header: {
-            Text("运营商与功能")
+            Text("运营商与功能（手动）")
         } footer: {
-            Text("选运营商（46001 = 中国联通）→ 扫描 → 勾选文件（一般全选，文件名里的号码就是卡对应的运营商）→ 开功能 → 下面点「应用更改」。eSIM 副卡请点「使用手机当前检测到的」最保险。改完重启手机生效。")
+            Text("选运营商（46001 = 中国联通）→ 扫描 → 勾选文件（文件名里的号码就是卡对应的运营商）→ 开功能 → 下面点「应用更改」。eSIM 副卡请点「使用手机当前检测到的」最保险。改完重启手机生效。")
         }
     }
 
@@ -187,8 +365,12 @@ struct FiveGTabView: View {
             }
             .disabled(store.busy || !store.status.escapeUsable)
 
-            Button("还原备份") { confirmRestore = true }
-                .disabled(store.busy || store.status.backupCount == 0)
+            Button {
+                tryRun { try store.restore(); showRebootTip = true }
+            } label: {
+                Text("还原备份（写回原版 Overlay）").frame(maxWidth: .infinity)
+            }
+            .disabled(store.busy || store.status.backupCount == 0)
 
             Button(confirmLockText) { confirmLock = !store.status.dirLocked }
                 .disabled(store.busy || !store.status.overlayReachable)
@@ -200,12 +382,10 @@ struct FiveGTabView: View {
     }
 
     private var confirmLockText: String {
-        store.status.dirLocked ? "解锁权限（0755/0644）" : "锁定权限（0555/0444）"
+        store.status.dirLocked ? "解锁 Overlay 权限（0755/0644）" : "锁定 Overlay 权限（0555/0444）"
     }
 
-    // MARK: - 副卡省电（锁 IPCC）
-
-    @State private var ipccConfirmLock = false
+    // MARK: - 副卡省电（逐份手动）
 
     private var ipccSection: some View {
         Section {
@@ -230,17 +410,9 @@ struct FiveGTabView: View {
                 .disabled(store.busy)
             }
         } header: {
-            Text("副卡省电（锁 IPCC）")
+            Text("副卡省电（逐份手动）")
         } footer: {
-            Text("原理：锁定 IPCC 后改副卡配置的版本号，让系统不再自动重刷运营商配置，副卡更省电。改「追加英文」若导致主卡无服务，改用「追加数字」。改完重启手机生效。")
-        }
-        .alert("锁定 Carrier Bundles？", isPresented: $ipccConfirmLock) {
-            Button("锁定（0555）", role: .destructive) {
-                tryRun { try store.setIPCCBundleLocked(true) }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("锁定后系统无法重刷 IPCC（省电配置保住）；换卡 / 刷 IPCC 前先解锁。")
+            Text("每份配置可单独：追加英文（推荐）/ 追加数字 / 还原版本号。「锁定 Carrier Bundles」防系统重刷 IPCC；改完重启手机生效。")
         }
     }
 
@@ -267,18 +439,12 @@ struct FiveGTabView: View {
         }
     }
 
-    // MARK: - 日志与说明
-
-    private var logSection: some View {
-        LogSection(header: "日志")
-    }
+    // MARK: - 说明
 
     private var noteSection: some View {
         Section("说明与风险") {
-            Text("生效条件：写入后必须**重启手机**（CommCenter 开机读取 Overlay）。锁权限 0555 可防止重启后 CommCenter 重写配置。")
-                .font(.footnote)
             Text("主号与 QPE eSIM 分属不同 overlay；PLMN 填错只会改到另一张卡的配置，改错卡可用「还原备份」恢复。")
-                .font(.footnote)
+                .font(.footnote).foregroundStyle(.secondary)
             Text("修改运营商配置有断网/无服务风险，动手前请确认可用「还原备份」或重新刷 IPCC 兜底；风险自负。")
                 .font(.footnote).foregroundColor(.red)
         }

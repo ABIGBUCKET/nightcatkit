@@ -151,7 +151,8 @@ struct SignalTabView: View {
         } header: {
             Text("操作")
         } footer: {
-            Text("写入 / 恢复后必须注销（或重启）才生效：SpringBoard 只在启动时读取一次覆盖档案。若主形态无效，可试备用形态（enabled=false）后再次注销。")
+            Text("写完后请**重启手机**（设置→通用→关机再开机）生效——覆盖档案由 systemstatusd 缓存，只点「注销」偶尔会被旧缓存顶回原样，重启最稳。")
+                .font(.caption2).foregroundStyle(.secondary)
         }
     }
 
@@ -197,7 +198,7 @@ struct SignalTabView: View {
                 try store.hide(disabled: disabled, name: name)
                 store.refresh()
                 DispatchQueue.main.async {
-                    alert = AlertMessage(title: "已写入", text: "副卡隐藏档案已写入并校验（\(disabled ? "备用 disabled 形态" : "NOSTATUS+名称 形态")）。点「注销」刷新 SpringBoard 后生效。")
+                    alert = AlertMessage(title: "已写入，重启手机后生效", text: "副卡隐藏档案已写入并校验（\(disabled ? "备用 disabled 形态" : "NOSTATUS+名称 形态")）。\n\n请直接重启手机（设置→通用→关机再开机）：档案由 systemstatusd 缓存，只点「注销」有时会被旧缓存顶回去，重启最稳。\n\n若重启后副卡信号还在：点「导出覆盖档案（诊断）」，把弹出的文字发给夜猫。")
                 }
             } catch {
                 DispatchQueue.main.async {

@@ -341,7 +341,9 @@ enum StatusBarArchive {
             let idx = add(.string(String(name.prefix(64))))
             hidePairs.append(("string", .uid(idx)))
         }
-        hidePairs.append(("$class", classUID("STStatusBarDataCellularEntry", cellularChain)))
+        hidePairs.append(("$class", disabled
+            ? classUID("STStatusBarDataEntry", entryChain)
+            : classUID("STStatusBarDataCellularEntry", cellularChain)))
         let hideEntry = add(.dict(hidePairs))
 
         objects[dataIndex] = .dict([
@@ -412,10 +414,13 @@ enum StatusBarArchive {
         // profiles written by earlier versions differ byte-wise — the byte
         // compare alone would then falsely report "覆盖来自其他工具".
         let byteIdentical = (data == hideSecondaryData())
-        state.isOurHideProfile = byteIdentical ||
-            (state.entryPresent && state.enabled && state.name == nil)
+        let nostatus = state.entryPresent && state.enabled && state.name == nil
+        let disabledShape = state.entryPresent && !state.enabled
+        state.isOurHideProfile = byteIdentical || nostatus || disabledShape
         if !byteIdentical && state.isOurHideProfile {
-            state.note = "隐藏形态（语义判定，档案可能已被系统重排）"
+            state.note = disabledShape
+                ? "禁用形态 enabled=false，语义判定；档案可能已被系统重排"
+                : "隐藏形态（语义判定，档案可能已被系统重排）"
         }
         return state
     }

@@ -314,25 +314,32 @@ final class CarrierStore: ObservableObject {
                 }
                 st.backupCount = backups
 
-                for name in listDir(Self.overlayDir) {
-                    guard !name.hasPrefix("."), name.hasSuffix(".plist") else { continue }
-                    let path = Self.overlayDir + "/" + name
-                    let matched = Self.fileNameMatches(name, plmn: plmn)
-                    var fstate = OverlayFeatureState()
-                    if let data = readFile(path),
-                       let obj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
-                       let dict = obj as? [String: Any] {
-                        fstate = featureState(from: dict)
-                    }
-                    st.files.append(OverlayFile(
-                        name: name, path: path, size: fileSize(path),
-                        matched: matched, selected: matched, state: fstate))
-                }
+                st.files = readOverlayFiles(plmn: plmn)
             }
         }
         DispatchQueue.main.async { [weak self] in
             self?.status = st
         }
+    }
+
+    /// 读取 Overlay 下全部 plist 并标注是否匹配 PLMN（调用方需已持有 Overlay 访问权）。
+    private func readOverlayFiles(plmn: String) -> [OverlayFile] {
+        var files: [OverlayFile] = []
+        for name in listDir(Self.overlayDir) {
+            guard !name.hasPrefix("."), name.hasSuffix(".plist") else { continue }
+            let path = Self.overlayDir + "/" + name
+            let matched = Self.fileNameMatches(name, plmn: plmn)
+            var fstate = OverlayFeatureState()
+            if let data = readFile(path),
+               let obj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+               let dict = obj as? [String: Any] {
+                fstate = featureState(from: dict)
+            }
+            files.append(OverlayFile(
+                name: name, path: path, size: fileSize(path),
+                matched: matched, selected: matched, state: fstate))
+        }
+        return files
     }
 
     /// UI 设置某个 overlay 文件的勾选状态。
@@ -378,54 +385,83 @@ final class CarrierStore: ObservableObject {
 
     // MARK: - 应用 / 还原
 
+    /// 推荐配置：一键写入（独立 5G 开 + VoNR 开 + 免漫游 开 + 状态栏 5G+ 关）。
+    static let recommendedOptions = CarrierOptions(
+        freeRoaming: true, standalone5G: true, voNR: true, show5GA: false)
+
+    /// 一键开启 5G（推荐）：自动读覆盖文件 → 优先选文件名匹配 PLMN 的，
+    /// 一个都没匹配上就选全部 overlay 文件 → 写入推荐配置 → 重新锁权限。
+    /// 不依赖 UI 勾选状态，也不要求先手动点「扫描」。
+    func applyRecommended(plmn: String) throws {
+        try run("apply-recommended") {
+            let files = self.readOverlayFiles(plmn: plmn)
+            guard !files.isEmpty else { throw CarrierError.noOverlayDir }
+            let matched = files.filter { $0.matched }
+            let targets = matched.isEmpty ? files : matched
+            try self.applyFiles(targets, options: Self.recommendedOptions, plmn: plmn)
+            let chosen = Set(targets.map { $0.name })
+            DispatchQueue.main.async {
+                self.status.files = files.map {
+                    var f = $0; f.selected = chosen.contains(f.name); return f
+                }
+            }
+            self.log.append("[一键] 已选 \(targets.count) 个文件（\(targets.map { $0.name }.joined(separator: ", "))）"
+                + (matched.isEmpty ? "；文件名未匹配 PLMN \(plmn)，已回退为全部 overlay 文件" : ""))
+        }
+    }
+
     /// 把选项写入所选 overlay 文件。自动处理：目录锁 → 备份 → 写入 → 重新锁。
     func apply(options: CarrierOptions, plmn: String) throws {
         try run("apply") {
-            let wasLocked = status.dirLocked
-            let targets = status.files.filter { $0.selected }
-            guard !targets.isEmpty else { throw CarrierError.noMatchedFiles(plmn) }
-
-            if wasLocked {
-                log.append("[apply] 目录处于锁定状态，先临时解锁")
-                try unlockForWrite()
-            }
-            try ensureDir(Self.backupDir)
-
-            var written = 0
-            for file in targets {
-                // 备份（只备一次原版，不覆盖已有备份）
-                let backupPath = Self.backupDir + "/" + file.name + ".orig"
-                if mode(backupPath) == nil, let original = readFile(file.path) {
-                    try writeFile(backupPath, original, create: true)
-                    log.append("[backup] \(file.name) 已备份到 Overlay/.qpe5g/")
-                }
-                guard let data = readFile(file.path),
-                      let obj = try? PropertyListSerialization.propertyList(
-                        from: data, options: [.mutableContainersAndLeaves], format: nil),
-                      var dict = obj as? [String: Any] else {
-                    log.append("[skip] \(file.name) 不是可解析的 plist，跳过")
-                    continue
-                }
-                applyOptions(&dict, options: options)
-                let fmt = Self.plistFormat(data)
-                let out = try PropertyListSerialization.data(
-                    fromPropertyList: dict, format: fmt, options: 0)
-                // 原地覆盖（文件可能被锁成 0444，先恢复写位）
-                _ = chmod(file.path, 0o644)
-                try writeFile(file.path, out, create: false)
-                written += 1
-                log.append("[write] \(file.name)：已写入（免漫游=\(options.freeRoaming ? "开" : "关") 独立5G=\(options.standalone5G ? "开" : "关") VoNR=\(options.voNR ? "开" : "关") 5G-A显示=\(options.show5GA ? "开" : "关")）")
-            }
-
-            if wasLocked {
-                log.append("[apply] 恢复锁权限")
-                try chmodDir(0o555, files: 0o444)
-            }
-            guard written > 0 else {
-                throw CarrierError.io("没有任何文件被写入")
-            }
-            log.append("[done] 已写入 \(written) 个 overlay 文件；**重启手机**后 CommCenter 才会读取新配置")
+            let targets = self.status.files.filter { $0.selected }
+            try self.applyFiles(targets, options: options, plmn: plmn)
         }
+    }
+
+    private func applyFiles(_ targets: [OverlayFile], options: CarrierOptions, plmn: String) throws {
+        guard !targets.isEmpty else { throw CarrierError.noMatchedFiles(plmn) }
+        let wasLocked = (mode(Self.overlayDir).map { ($0 & 0o222) == 0 } ?? false)
+
+        if wasLocked {
+            log.append("[apply] 目录处于锁定状态，先临时解锁")
+            try unlockForWrite()
+        }
+        try ensureDir(Self.backupDir)
+
+        var written = 0
+        for file in targets {
+            // 备份（只备一次原版，不覆盖已有备份）
+            let backupPath = Self.backupDir + "/" + file.name + ".orig"
+            if mode(backupPath) == nil, let original = readFile(file.path) {
+                try writeFile(backupPath, original, create: true)
+                log.append("[backup] \(file.name) 已备份到 Overlay/.qpe5g/")
+            }
+            guard let data = readFile(file.path),
+                  let obj = try? PropertyListSerialization.propertyList(
+                    from: data, options: [.mutableContainersAndLeaves], format: nil),
+                  var dict = obj as? [String: Any] else {
+                log.append("[skip] \(file.name) 不是可解析的 plist，跳过")
+                continue
+            }
+            applyOptions(&dict, options: options)
+            let fmt = Self.plistFormat(data)
+            let out = try PropertyListSerialization.data(
+                fromPropertyList: dict, format: fmt, options: 0)
+            // 原地覆盖（文件可能被锁成 0444，先恢复写位）
+            _ = chmod(file.path, 0o644)
+            try writeFile(file.path, out, create: false)
+            written += 1
+            log.append("[write] \(file.name)：已写入（免漫游=\(options.freeRoaming ? "开" : "关") 独立5G=\(options.standalone5G ? "开" : "关") VoNR=\(options.voNR ? "开" : "关") 状态栏5G+=\(options.show5GA ? "开" : "关")）")
+        }
+
+        if wasLocked {
+            log.append("[apply] 恢复锁权限")
+            try chmodDir(0o555, files: 0o444)
+        }
+        guard written > 0 else {
+            throw CarrierError.io("没有任何文件被写入")
+        }
+        log.append("[done] 已写入 \(written) 个 overlay 文件；**重启手机**后 CommCenter 才会读取新配置")
     }
 
     /// 从原位备份还原全部 overlay 文件，并解除锁定。
@@ -516,35 +552,10 @@ final class CarrierStore: ObservableObject {
     func refreshIPCCPrefs() {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
-            var st = IPCCPrefsStatus()
             _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
-            var seen = Set<String>()
-            for dir in Self.ipccPrefsDirs {
-                for name in self.listDir(dir) where name.hasPrefix("com.apple.carrier_") && name.hasSuffix(".plist") {
-                    guard seen.insert(name).inserted else { continue }
-                    let path = dir + "/" + name
-                    var f = CarrierPrefsFile(path: path, name: name, versionKey: nil, version: nil)
-                    if let data = self.readFile(path),
-                       let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
-                        for (key, value) in plist {
-                            if key.lowercased().contains("version"), let s = value as? String {
-                                f.versionKey = key
-                                f.version = s
-                                break
-                            }
-                            if key.lowercased().contains("version"), let n = value as? Int {
-                                f.versionKey = key
-                                f.version = String(n)
-                                break
-                            }
-                        }
-                    }
-                    st.files.append(f)
-                }
-                if !st.files.isEmpty { break }  // 命中第一个有效目录即可
-            }
-            var lockSt = stat()
-            st.bundlesLocked = lstat(Self.ipccBundleLockFlag, &lockSt) == 0
+            var st = IPCCPrefsStatus()
+            st.files = self.scanIPCCPrefs()
+            st.bundlesLocked = Self.ipccBundlesLockedOnDisk()
             st.scanned = true
             DispatchQueue.main.async {
                 self.ipccPrefs = st
@@ -553,83 +564,174 @@ final class CarrierStore: ObservableObject {
         }
     }
 
+    /// 同步扫描 com.apple.carrier_*.plist（调用前需已授权 Carrier Bundles 根目录）。
+    private func scanIPCCPrefs() -> [CarrierPrefsFile] {
+        var out: [CarrierPrefsFile] = []
+        var seen = Set<String>()
+        for dir in Self.ipccPrefsDirs {
+            for name in listDir(dir) where name.hasPrefix("com.apple.carrier_") && name.hasSuffix(".plist") {
+                guard seen.insert(name).inserted else { continue }
+                let path = dir + "/" + name
+                var f = CarrierPrefsFile(path: path, name: name, versionKey: nil, version: nil)
+                if let data = readFile(path),
+                   let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+                    for (key, value) in plist {
+                        if key.lowercased().contains("version"), let s = value as? String {
+                            f.versionKey = key
+                            f.version = s
+                            break
+                        }
+                        if key.lowercased().contains("version"), let n = value as? Int {
+                            f.versionKey = key
+                            f.version = String(n)
+                            break
+                        }
+                    }
+                }
+                out.append(f)
+            }
+            if !out.isEmpty { break }  // 命中第一个有效目录即可
+        }
+        return out
+    }
+
+    private static func ipccBundlesLockedOnDisk() -> Bool {
+        var st = stat()
+        if lstat(ipccBundleLockFlag, &st) == 0 { return true }
+        if lstat(carrierBundlesDir, &st) == 0 { return (st.st_mode & 0o222) == 0 }
+        return false
+    }
+
     /// 版本号改写：`mode` = "digit"（追加 1 位数字，主卡无服务时用）或
-    /// "letter"（追加英文字母，评论推荐写法）。先备份再写回。
+    /// "letter"（追加英文字母，教程推荐写法）。先备份再写回并读回校验。
+    private func bumpIPCCVersionFile(_ file: CarrierPrefsFile, mode: String) throws {
+        guard let data = readFile(file.path),
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any]
+        else { throw CarrierError.io("读取 \(file.name) 失败") }
+        var mutable = plist
+        guard let key = file.versionKey, let old = file.version else {
+            throw CarrierError.io("\(file.name) 里没找到版本号键")
+        }
+        // 已带标记后缀 → 先剥掉再加新的，防越加越长
+        var base = old
+        if base.hasSuffix(Self.ipccSuffixMarker) {
+            base = String(base.dropLast(Self.ipccSuffixMarker.count))
+        }
+        let suffix: String
+        switch mode {
+        case "digit": suffix = "1" + Self.ipccSuffixMarker
+        case "letter": suffix = "A" + Self.ipccSuffixMarker
+        default: throw CarrierError.io("未知改写模式 \(mode)")
+        }
+        let newVersion = base + suffix
+        mutable[key] = newVersion
+        // 备份原文件（只备份原始版本，标记在尾部的不覆盖备份）
+        let backup = Self.backupDir + "/" + file.name + ".orig"
+        if mode(backup) == nil {
+            try writeFile(backup, data, create: true)
+        }
+        let out = try PropertyListSerialization.data(fromPropertyList: mutable, format: .binary, options: 0)
+        _ = chmod(file.path, 0o644)
+        try writeFile(file.path, out, create: false)
+        guard let check = readFile(file.path), check == out else {
+            throw CarrierError.io("写后读校验失败：\(file.name)")
+        }
+        log.append("[ipcc] \(file.name) 版本号 \(old) → \(newVersion)（重启手机生效；若主卡无服务改用「追加数字」）")
+    }
+
     func bumpIPCCVersion(_ file: CarrierPrefsFile, mode: String) throws {
         try run("ipcc-version(\(mode))") {
-            guard let data = self.readFile(file.path),
-                  let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any]
-            else { throw CarrierError.io("读取 \(file.name) 失败") }
-            var mutable = plist
-            guard let key = file.versionKey, let old = file.version else {
-                throw CarrierError.io("\(file.name) 里没找到版本号键")
-            }
-            // 已带标记后缀 → 先剥掉再加新的，防越加越长
-            var base = old
-            if base.hasSuffix(Self.ipccSuffixMarker) {
-                base = String(base.dropLast(Self.ipccSuffixMarker.count))
-            }
-            let suffix: String
-            switch mode {
-            case "digit": suffix = "1" + Self.ipccSuffixMarker
-            case "letter": suffix = "A" + Self.ipccSuffixMarker
-            default: throw CarrierError.io("未知改写模式 \(mode)")
-            }
-            let newVersion = base + suffix
-            mutable[key] = newVersion
-            // 备份原文件（只备份原始版本，标记在尾部的不覆盖备份）
-            let backup = Self.backupDir + "/" + file.name + ".orig"
-            if !self.fm.fileExists(atPath: backup) {
-                try self.writeFile(backup, data, create: true)
-            }
-            let out = try PropertyListSerialization.data(fromPropertyList: mutable, format: .binary, options: 0)
-            _ = chmod(file.path, 0o644)
-            try self.writeFile(file.path, out, create: false)
-            guard let check = self.readFile(file.path), check == out else {
-                throw CarrierError.io("写后读校验失败：\(file.name)")
-            }
-            self.log.append("[ipcc] \(file.name) 版本号 \(old) → \(newVersion)（重启手机生效；若主卡无服务改用「追加数字」）")
+            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
+            try self.bumpIPCCVersionFile(file, mode: mode)
         }
     }
 
     /// 还原某份 preferences 的原始版本
     func restoreIPCCVersion(_ file: CarrierPrefsFile) throws {
         try run("ipcc-restore") {
+            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
             let backup = Self.backupDir + "/" + file.name + ".orig"
             guard let data = self.readFile(backup) else {
                 throw CarrierError.io("没有 \(file.name) 的备份")
             }
             _ = chmod(file.path, 0o644)
             try self.writeFile(file.path, data, create: false)
-            self.log.append("[ipcc] \(file.name) 已还原原始版本")
+            guard let check = self.readFile(file.path), check == data else {
+                throw CarrierError.io("写后读校验失败：\(file.name)")
+            }
+            self.log.append("[ipcc] \(file.name) 已还原原始版本；重启手机生效")
         }
     }
 
     /// 锁定 Carrier Bundles（0555）防系统重刷 IPCC；解锁恢复 0755。
+    private func lockIPCCBundles(_ locked: Bool) throws {
+        if locked {
+            if chmod(Self.carrierBundlesDir, 0o555) != 0 {
+                throw CarrierError.io("chmod 0555: " + String(cString: strerror(errno)))
+            }
+            let flag = O_CREAT | O_WRONLY | O_TRUNC
+            let fd = open(Self.ipccBundleLockFlag, flag, 0o444)
+            if fd >= 0 { close(fd) }
+            var st = stat()
+            guard lstat(Self.carrierBundlesDir, &st) == 0, (st.st_mode & 0o777) == 0o555 else {
+                throw CarrierError.io("权限回读校验失败")
+            }
+            log.append("[ipcc] Carrier Bundles 已锁定 0555（防系统重刷 IPCC，省电配置保住）")
+        } else {
+            _ = chmod(Self.carrierBundlesDir, 0o755)
+            _ = unlink(Self.ipccBundleLockFlag)
+            var st = stat()
+            guard lstat(Self.carrierBundlesDir, &st) == 0, (st.st_mode & 0o777) == 0o755 else {
+                throw CarrierError.io("权限回读校验失败（解锁后应为 0755）")
+            }
+            log.append("[ipcc] Carrier Bundles 已解锁 0755")
+        }
+    }
+
     func setIPCCBundleLocked(_ locked: Bool) throws {
         try run(locked ? "ipcc-lock" : "ipcc-unlock") {
-            if locked {
-                if chmod(Self.carrierBundlesDir, 0o555) != 0 {
-                    throw CarrierError.io("chmod 0555: " + String(cString: strerror(errno)))
-                }
-                let flag = O_CREAT | O_WRONLY | O_TRUNC
-                let fd = open(Self.ipccBundleLockFlag, flag, 0o444)
-                if fd >= 0 { close(fd) }
-                var st = stat()
-                guard lstat(Self.carrierBundlesDir, &st) == 0, (st.st_mode & 0o777) == 0o555 else {
-                    throw CarrierError.io("权限回读校验失败")
-                }
-                self.log.append("[ipcc] Carrier Bundles 已锁定 0555（防系统重刷 IPCC，省电配置保住）")
-            } else {
-                _ = chmod(Self.carrierBundlesDir, 0o755)
-                unlink(Self.ipccBundleLockFlag)
-                self.log.append("[ipcc] Carrier Bundles 已解锁 0755")
+            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
+            try self.lockIPCCBundles(locked)
+            DispatchQueue.main.async {
+                var st = self.ipccPrefs
+                st.bundlesLocked = locked
+                st.scanned = true
+                self.ipccPrefs = st
             }
-            var st2 = IPCCPrefsStatus()
-            st2.files = self.ipccPrefs.files
-            st2.bundlesLocked = locked
-            st2.scanned = true
-            DispatchQueue.main.async { self.ipccPrefs = st2 }
+        }
+    }
+
+    /// 一键副卡省电：扫描运营商配置 → 未改写的追加英文版本号 → 锁定 Carrier Bundles。
+    /// （主卡无服务时在高级选项里改用「追加数字」。）
+    func applyIPCCPowerSave() throws {
+        try run("ipcc-powersave") {
+            _ = try? Hotd0g.grantPhotos(Self.carrierBundlesDir)
+            let files = self.scanIPCCPrefs()
+            guard !files.isEmpty else {
+                throw CarrierError.io("没找到运营商配置（com.apple.carrier_*.plist）—— 本机可能只有单卡或结构不同")
+            }
+            var bumped = 0, skipped = 0
+            for f in files {
+                guard f.version != nil, f.versionKey != nil else { skipped += 1; continue }
+                if f.version?.hasSuffix(Self.ipccSuffixMarker) == true { skipped += 1; continue } // 已改写过
+                do {
+                    try self.bumpIPCCVersionFile(f, mode: "letter")
+                    bumped += 1
+                } catch {
+                    self.log.append("[ipcc] 跳过 \(f.name)：\(error.localizedDescription)")
+                    skipped += 1
+                }
+            }
+            try self.lockIPCCBundles(true)
+            let scanned = self.scanIPCCPrefs()
+            DispatchQueue.main.async {
+                var st = IPCCPrefsStatus()
+                st.files = scanned
+                st.bundlesLocked = true
+                st.scanned = true
+                self.ipccPrefs = st
+            }
+            self.log.append("[ipcc] 一键省电完成：改写 \(bumped) 份、跳过 \(skipped) 份，Carrier Bundles 已锁定 0555 → 重启手机生效")
         }
     }
 }

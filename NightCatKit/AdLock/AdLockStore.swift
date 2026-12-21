@@ -34,9 +34,20 @@ final class AdLockStore: ObservableObject {
 
     private static let whitelistKey = "nightcat.adBlocker.whitelistBundles.v1"
     private static let lockedKey = "nightcat.adBlocker.lockedTargets.v1"
+    private static let lockedRecordsKey = "nightcat.adBlocker.lockedRecords.v2"
     private static let riskyUnlockKey = "nightcat.adBlocker.lockRisky.v1"
 
+    /// 持久化的锁死记录：只存 id 不够 —— App 重启 / 重扫后 hits 是空的，
+    /// 必须自己带上 containerPath + relativePath 才能无条件恢复读写权限。
+    private struct LockedRecord: Codable {
+        var id: String
+        var containerPath: String
+        var relativePath: String
+        var isConfig: Bool
+    }
+
     @Published private(set) var hits: [AdHit] = []
+    @Published private(set) var lockedCount = 0
     @Published private(set) var busy = false
     @Published private(set) var escapeUsable = false
     @Published private(set) var scannedContainers = 0
@@ -53,6 +64,10 @@ final class AdLockStore: ObservableObject {
     init(log: LogStore = .shared) {
         self.log = log
         customPaths = UserDefaults.standard.stringArray(forKey: AdLockStore.customPathsKey) ?? []
+        if let d = UserDefaults.standard.data(forKey: AdLockStore.lockedRecordsKey),
+           let r = try? JSONDecoder().decode([LockedRecord].self, from: d) {
+            lockedCount = r.count
+        }
     }
 
     // MARK: - 自定义路径
@@ -86,6 +101,37 @@ final class AdLockStore: ObservableObject {
     private var lockedTargets: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: Self.lockedKey) ?? []) }
         set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: Self.lockedKey) }
+    }
+
+    private var lockedRecords: [LockedRecord] {
+        get {
+            guard let d = UserDefaults.standard.data(forKey: Self.lockedRecordsKey),
+                  let r = try? JSONDecoder().decode([LockedRecord].self, from: d) else { return [] }
+            return r
+        }
+        set {
+            UserDefaults.standard.set((try? JSONEncoder().encode(newValue)) ?? Data(), forKey: Self.lockedRecordsKey)
+            lockedCount = newValue.count
+        }
+    }
+
+    private func addLockedRecord(_ rec: LockedRecord) {
+        var r = lockedRecords
+        r.removeAll { $0.id == rec.id }
+        r.append(rec)
+        lockedRecords = r
+        var t = lockedTargets
+        t.insert(rec.id)
+        lockedTargets = t
+    }
+
+    private func removeLockedRecord(id: String) {
+        var r = lockedRecords
+        r.removeAll { $0.id == id }
+        lockedRecords = r
+        var t = lockedTargets
+        t.remove(id)
+        lockedTargets = t
     }
 
     // MARK: - 扫描
@@ -345,16 +391,16 @@ final class AdLockStore: ObservableObject {
     // MARK: - 锁死 / 恢复
 
     func lock(_ hit: AdHit) {
-        run { self.perform(hit, lock: true) }
+        run { _ = self.perform(hit, lock: true) }
     }
 
     /// 仅清空内容，不锁权限、不写哨兵（高风险目标的默认动作）。
     func clear(_ hit: AdHit) {
-        run { self.perform(hit, lock: false, clearOnly: true) }
+        run { _ = self.perform(hit, lock: false, clearOnly: true) }
     }
 
     func restore(_ hit: AdHit) {
-        run { self.perform(hit, lock: false) }
+        run { _ = self.perform(hit, lock: false) }
     }
 
     /// Lock All：锁死全部命中（白名单 bundleID 跳过；闪退风险目标按开关）。
@@ -365,22 +411,61 @@ final class AdLockStore: ObservableObject {
             for hit in self.hits where hit.exists {
                 if whitelist.contains(hit.containerID) { skipped += 1; continue }
                 if hit.rule.risky && !self.lockRiskyTargets { skipped += 1; continue }
-                self.perform(hit, lock: true)
-                done += 1
+                if self.perform(hit, lock: true) { done += 1 }
             }
             self.log.append("[adlock] 全部锁死完成：锁定 \(done) 项，跳过 \(skipped) 项（白名单/风险目标）")
         }
     }
 
+    /// 恢复全部：以持久化的锁死记录为准（App 重启 / 重扫 / hits 为空也能恢复），
+    /// 再兜底本次扫描里磁盘仍是 0555/0444 的命中项。
     func restoreAll() {
         run {
-            let targets = self.lockedTargets
-            var done = 0
-            for hit in self.hits where targets.contains(hit.id) {
-                self.perform(hit, lock: false)
-                done += 1
+            var done = 0, failed = 0
+            var handled = Set<String>()
+            var hitById: [String: AdHit] = [:]
+            for h in self.hits where hitById[h.id] == nil { hitById[h.id] = h }
+
+            // ① 持久化记录（含 containerPath / relativePath / isConfig）
+            for rec in self.lockedRecords {
+                handled.insert(rec.id)
+                if let hit = hitById[rec.id], hit.containerPath == rec.containerPath {
+                    if self.perform(hit, lock: false) { done += 1 } else { failed += 1 }
+                } else {
+                    do {
+                        try self.restoreTarget(containerPath: rec.containerPath, relativePath: rec.relativePath,
+                                               isConfig: rec.isConfig, label: rec.id, id: rec.id)
+                        done += 1
+                    } catch {
+                        failed += 1
+                        self.log.append("[adlock] 恢复失败 \(rec.relativePath)：\(error.localizedDescription)")
+                    }
+                }
             }
-            self.log.append("[adlock] 已恢复 \(done) 项读写权限")
+
+            // ② 旧版 v1 只存了 id 的锁定记录：靠本次扫描的 hits 定位
+            let legacy = self.lockedTargets.subtracting(handled)
+            for id in legacy {
+                handled.insert(id)
+                if let hit = hitById[id] {
+                    if self.perform(hit, lock: false) { done += 1 } else { failed += 1 }
+                } else {
+                    failed += 1
+                    self.log.append("[adlock] 旧锁定记录找不到对应容器（先重新扫描一次再恢复）：\(id)")
+                }
+            }
+
+            // ③ 磁盘上还是锁死态、但没有任何记录的命中项
+            for hit in self.hits where !handled.contains(hit.id) && hit.exists && hit.locked {
+                if self.perform(hit, lock: false) { done += 1 } else { failed += 1 }
+            }
+
+            if done + failed == 0 {
+                self.log.append("[adlock] 恢复全部：没有已锁死的目标（当前记录 \(self.lockedCount) 条）")
+            } else {
+                let tail = failed > 0 ? "，失败 \(failed) 项（原因见上方 [adlock] 行）" : ""
+                self.log.append("[adlock] 恢复全部读写权限：成功 \(done) 项\(tail)")
+            }
         }
     }
 
@@ -393,39 +478,82 @@ final class AdLockStore: ObservableObject {
         }
     }
 
-    private func perform(_ hit: AdHit, lock: Bool, clearOnly: Bool = false) {
+    /// 解除单个目标的只读锁：目录 → 删哨兵并恢复 0755；配置 → 恢复 0644。
+    /// 目标已被 App 删除（ENOENT）视为已恢复；成功后移除锁定记录。
+    private func restoreTarget(containerPath: String, relativePath: String, isConfig: Bool,
+                               label: String, id: String) throws {
+        let lease = GXCustomizationAccess.acquirePath(containerPath)
+        guard lease >= 0 else { throw AdLockError.io("容器无权限（\(containerPath)）") }
+        defer { worse_query_release(lease) }
+        let full = containerPath + "/" + relativePath
+        var st = stat()
+        if lstat(full, &st) != 0 && errno == ENOENT {
+            removeLockedRecord(id: id)
+            log.append("[adlock] \(label)：磁盘上已不存在（App 更新/重装或已删除），记录已清除")
+            return
+        }
+        if isConfig {
+            if chmod(full, 0o644) != 0 && errno != ENOENT {
+                throw AdLockError.io("chmod 0644: " + String(cString: strerror(errno)))
+            }
+        } else {
+            // 先找回目录写位，再删防重建哨兵，最后确认 0755
+            _ = chmod(full, 0o755)
+            unlink(full + "/" + AdRules.sentinelName)
+            if chmod(full, 0o755) != 0 && errno != ENOENT {
+                throw AdLockError.io("chmod 0755: " + String(cString: strerror(errno)))
+            }
+        }
+        var after = stat()
+        if lstat(full, &after) == 0 {
+            let perms = after.st_mode & 0o777
+            let want: mode_t = isConfig ? 0o644 : 0o755
+            guard perms == want else {
+                throw AdLockError.io("回读权限 \(String(perms, radix: 8)) ≠ \(String(want, radix: 8))")
+            }
+        }
+        removeLockedRecord(id: id)
+        log.append("[adlock] 已恢复读写：\(label) → \(relativePath)")
+    }
+
+    @discardableResult
+    private func perform(_ hit: AdHit, lock: Bool, clearOnly: Bool = false) -> Bool {
+        if !lock && !clearOnly {
+            do {
+                try restoreTarget(containerPath: hit.containerPath, relativePath: hit.relativePath,
+                                  isConfig: hit.rule.isConfig, label: hit.label, id: hit.id)
+                return true
+            } catch {
+                log.append("[adlock] 恢复失败 \(hit.label)：\(error.localizedDescription)")
+                return false
+            }
+        }
         let lease = GXCustomizationAccess.acquirePath(hit.containerPath)
         guard lease >= 0 else {
             log.append("[adlock] \(hit.label)：容器无权限")
-            return
+            return false
         }
         defer { worse_query_release(lease) }
         let full = hit.containerPath + "/" + hit.relativePath
         do {
             if clearOnly {
-                guard !hit.rule.isConfig else { return }
+                guard !hit.rule.isConfig else { return true }
                 try Self.wipeDirectory(full, depth: 0)
                 log.append("[adlock] 已清空（未锁）\(hit.containerName) → \(hit.relativePath)")
-            } else if lock {
+            } else {
                 if hit.rule.isConfig {
                     try Self.lockConfigFile(full)
                 } else {
                     try Self.lockDirectory(full)
                 }
-                var targets = self.lockedTargets
-                targets.insert(hit.id)
-                self.lockedTargets = targets
+                addLockedRecord(LockedRecord(id: hit.id, containerPath: hit.containerPath,
+                                             relativePath: hit.relativePath, isConfig: hit.rule.isConfig))
                 log.append("[adlock] 已锁死 \(hit.containerName) → \(hit.relativePath)")
-            } else {
-                if !hit.rule.isConfig { Self.removeSentinel(full) }
-                try Self.unlockPath(full, isDir: !hit.rule.isConfig)
-                var targets = self.lockedTargets
-                targets.remove(hit.id)
-                self.lockedTargets = targets
-                log.append("[adlock] 已恢复 \(hit.containerName) → \(hit.relativePath)")
             }
+            return true
         } catch {
             log.append("[adlock] 失败 \(hit.label)：\(error.localizedDescription)")
+            return false
         }
     }
 
