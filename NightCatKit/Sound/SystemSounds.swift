@@ -170,7 +170,8 @@ final class RingtonesModel: ObservableObject {
                             guard let st = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
                             let size = (st[.size] as? NSNumber)?.int64Value ?? 0
                             // 拿时长：读头几十 KB 就够 AVAudioFile 解析
-                            guard let fd = open(path, O_RDONLY) else { return nil }
+                            let fd = open(path, O_RDONLY)
+                            guard fd >= 0 else { return nil }
                             defer { close(fd) }
                             var head = [UInt8](repeating: 0, count: 256 * 1024)
                             let n = read(fd, &head, head.count)
