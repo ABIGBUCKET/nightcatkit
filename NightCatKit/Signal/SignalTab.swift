@@ -22,7 +22,8 @@ struct SignalTabView: View {
             List {
                 statusSection
                 beautifySection
-                actionSection
+                hideSection
+                systemSection
                 logSection
                 riskSection
             }
@@ -56,16 +57,13 @@ struct SignalTabView: View {
                     && store.status.appliedName != nil
                 let ours = s.isOurHideProfile || hideByName
                 let text: String = {
-                    if s.isOurHideProfile {
-                        return s.note.map { "副卡已隐藏（\($0)）" } ?? "副卡已隐藏（本 App 档案）"
-                    }
-                    if ours { return "副卡已隐藏（本 App 档案，含名称）" }
-                    if s.entryPresent { return "存在副卡覆盖\(s.name.map { "（名称：\($0)）" } ?? "")（可能来自其他工具）" }
-                    return "存在覆盖档案（无副卡条目）"
+                    if ours { return "已隐藏" }
+                    if s.entryPresent { return "有覆盖（他工具）" }
+                    return "有档案（无副卡条目）"
                 }()
-                statusRow("覆盖档案", text, ok: ours)
+                statusRow("副卡状态", text, ok: ours)
             } else {
-                statusRow("覆盖档案", "无（状态栏全实时）", ok: true)
+                statusRow("副卡状态", "未隐藏（实时）", ok: true)
             }
             statusRow("原始备份", store.status.hasBackup ? "有（\(dateText(store.status.backupDate))）" : "无", ok: true)
             if store.status.appliedDate != nil {
@@ -88,22 +86,19 @@ struct SignalTabView: View {
         }
     }
 
-    private var actionSection: some View {
+    private var hideSection: some View {
         Section {
             HStack {
                 Text("副卡名称")
                 Spacer()
                 if !detectedName.isEmpty {
-                    Button("填入检测到的：\(detectedName)") { hideName = detectedName }
+                    Button("填入：\(detectedName)") { hideName = detectedName }
                         .font(.footnote)
                 }
             }
             TextField("副卡运营商名（必填，如：中国联通）", text: $hideName)
                 .font(.footnote)
                 .autocorrectionDisabled()
-            Text("隐藏条目必须带运营商名（IPCCWatch 实测），否则 SpringBoard 可能忽略该覆盖。点「填入检测到的」自动取当前副卡名。")
-                .font(.caption2).foregroundStyle(.secondary)
-
             Button {
                 doHide()
             } label: {
@@ -116,15 +111,6 @@ struct SignalTabView: View {
             .disabled(store.busy || !store.status.osSupported)
 
             Button {
-                doHide(disabled: true)
-            } label: {
-                Label("隐藏副卡信号（备用形态）", systemImage: "eye.slash")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(store.busy || !store.status.osSupported)
-
-            Button {
                 doRestore()
             } label: {
                 Label("恢复原生", systemImage: "arrow.uturn.backward.circle.fill")
@@ -133,25 +119,42 @@ struct SignalTabView: View {
             .buttonStyle(.bordered)
             .disabled(store.busy || !store.status.osSupported)
 
+            DisclosureGroup("更多形态") {
+                Button {
+                    doHide(disabled: true)
+                } label: {
+                    Label("备用形态（enabled=false）", systemImage: "eye.slash")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.bordered)
+                .disabled(store.busy || !store.status.osSupported)
+                Text("默认形态隐藏无效时再试备用形态；两者都会带运营商名。")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("隐藏副卡")
+        } footer: {
+            Text("隐藏条目必须带运营商名（点「填入」自动取当前副卡名）。写完后请**重启手机**生效——覆盖档案由 systemstatusd 缓存，只点「注销」偶尔会被旧缓存顶回原样，重启最稳。")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    private var systemSection: some View {
+        Section {
             Button {
                 showRespring = true
             } label: {
                 Label("注销（刷新 SpringBoard）", systemImage: "arrow.clockwise.circle.fill")
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
-
             Button {
                 doExportDiagnostics()
             } label: {
                 Label("导出覆盖档案（诊断）", systemImage: "stethoscope")
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
         } header: {
-            Text("操作")
+            Text("系统操作")
         } footer: {
-            Text("写完后请**重启手机**（设置→通用→关机再开机）生效——覆盖档案由 systemstatusd 缓存，只点「注销」偶尔会被旧缓存顶回原样，重启最稳。")
+            Text("注销用于快速预览；导出诊断会把当前档案的原始字节与解析结果复制到剪贴板，发给夜猫排查用。")
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }

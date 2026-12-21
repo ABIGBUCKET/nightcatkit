@@ -341,6 +341,10 @@ enum StatusBarArchive {
         ]
         if let name, !name.isEmpty {
             let idx = add(.string(String(name.prefix(64))))
+            // 与 addCellular() 对齐：名称同时写 crossfadeString 与 string。
+            // 部分机型只认 crossfadeString 作展示名，只写 string 会导致
+            // 「名称改了不生效」。
+            hidePairs.append(("crossfadeString", .uid(idx)))
             hidePairs.append(("string", .uid(idx)))
         }
         hidePairs.append(("$class", disabled

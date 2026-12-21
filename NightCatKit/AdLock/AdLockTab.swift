@@ -87,10 +87,14 @@ struct AdLockTabView: View {
             row("沙盒逃逸", store.escapeUsable ? "可用 ✔" : "待扫描验证", ok: store.escapeUsable)
             row("已扫描容器", store.scannedContainers == 0 ? "—" : "\(store.scannedContainers) 个", ok: true)
             row("命中项", store.hits.isEmpty ? "—" : "\(store.hits.count) 项", ok: true)
-            row("锁死高风险目标", store.lockRiskyTargets ? "开（已知会闪退的目标也锁）" : "关（默认，只清空不锁）", ok: !store.lockRiskyTargets)
             row("已锁死记录", store.lockedCount == 0 ? "无" : "\(store.lockedCount) 项", ok: store.lockedCount == 0)
-            Toggle("允许锁死高风险目标", isOn: $store.lockRiskyTargets)
-                .font(.footnote)
+            Toggle(isOn: $store.lockRiskyTargets) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("允许锁死高风险目标").font(.footnote)
+                    Text("开启后，已知会闪退的目标也会被锁死；默认只清空不锁。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
         }
     }
 

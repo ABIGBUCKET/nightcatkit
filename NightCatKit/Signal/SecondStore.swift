@@ -78,17 +78,30 @@ final class SecondStore: ObservableObject {
     /// Consumes a sandbox extension covering the SpringBoard directory.
     /// Returns the handle; caller must worse_query_release() it when done.
     /// Handle == -1 means a hotd0g grant (process-wide, release is a no-op).
-    private func acquireSpringBoardAccess() throws -> (handle: Int64, group: String) {
+    private func acquireSpringBoardAccess(retries: Int = 0) throws -> (handle: Int64, group: String) {
         // Route 1: hotd0g (VoiceShortcuts bookmark route). On iOS 27.2
         // containermanagerd refuses to mint worse_query tokens for plain
         // /var/mobile paths (return=-6), but hotd0g covers them.
-        do {
-            Hotd0g.installLogger()
-            try Hotd0g.grant(Self.springBoardDir)
-            log.append("[escape] hotd0g 通道成功（SpringBoard）")
-            return (-1, "hotd0g")
-        } catch {
-            log.append("[escape] hotd0g 通道失败：\(error.localizedDescription)")
+        //
+        // 冷启动重试：重启后 Siri(siriactionsd)/FileProvider 守护进程处于冷态，
+        // 首次 resolveBookmarkData 会超时（优雅失败，非崩溃）。等 1.5 秒让
+        // launchd 把守护进程拉起来后重试一次，能消掉大量"重启后首次写入失效"。
+        var hotd0gFailed = ""
+        let attempts = max(0, retries) + 1
+        for attempt in 0..<attempts {
+            do {
+                Hotd0g.installLogger()
+                try Hotd0g.grant(Self.springBoardDir)
+                log.append("[escape] hotd0g 通道成功（SpringBoard）")
+                return (-1, "hotd0g")
+            } catch {
+                hotd0gFailed = error.localizedDescription
+                log.append("[escape] hotd0g 通道失败（第 \(attempt + 1) 次）：\(hotd0gFailed)")
+            }
+            if attempt + 1 < attempts, !Thread.isMainThread {
+                log.append("[escape] 守护进程冷启动，1.5 秒后重试…")
+                Thread.sleep(forTimeInterval: 1.5)
+            }
         }
 
         // Route 2: worse_query fallback (works for container-managed targets
@@ -121,7 +134,9 @@ final class SecondStore: ObservableObject {
             lastDetail = "group=\(group)"
             log.append("[escape] group=\(group) 失败，返回 \(handle)")
         }
-        throw SecondError.escape(lastCode, lastDetail)
+        // 冷启动提示：两条通道都失败时，最可能是重启后守护进程冷态。
+        let hint = "（若刚重启过，请先打开一次「快捷指令」和「文件」App 预热系统助手，再回本页重试）"
+        throw SecondError.escape(lastCode, lastDetail + hint)
     }
 
     static func candidateGroups() -> [String] {
@@ -320,7 +335,7 @@ final class SecondStore: ObservableObject {
         }
         DispatchQueue.main.async { self.busy = true }
         defer { DispatchQueue.main.async { self.busy = false } }
-        let (handle, _) = try acquireSpringBoardAccess()
+        let (handle, _) = try acquireSpringBoardAccess(retries: 1)
         defer { worse_query_release(handle) }
         do {
             try body()
