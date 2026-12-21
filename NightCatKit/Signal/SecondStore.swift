@@ -83,6 +83,12 @@ final class SecondStore: ObservableObject {
         var lastCode: Int64 = -1
         var lastDetail = ""
         for group in candidates {
+        for group in candidates {
+            // 分步诊断：先单独探测 containerURL，把"拿不到容器"与
+            // "containermanagerd 拒绝查询"区分开。
+            let probed = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+            log.append("[escape] 探测 \(group)：containerURL \(probed != nil ? "OK" : "nil")")
+
             // (path, group, alt_flags, create_dir) — create_dir=true skips the
             // unprivileged preflight stat, which a sandboxed app cannot do on
             // /var/mobile/Library/SpringBoard.

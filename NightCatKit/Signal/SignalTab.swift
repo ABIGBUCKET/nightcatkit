@@ -112,13 +112,18 @@ struct SignalTabView: View {
     }
 
     private var logSection: some View {
-        Section("日志") {
+        Section("日志（最近 60 条）") {
             if log.lines.isEmpty {
                 Text("暂无记录").foregroundStyle(.secondary)
             } else {
-                ForEach(Array(log.lines.suffix(12).reversed()), id: \.self) { line in
+                ForEach(Array(log.lines.suffix(60).reversed()), id: \.self) { line in
                     Text(line).font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.secondary)
+                }
+                Button {
+                    UIPasteboard.general.string = log.lines.joined(separator: "\n")
+                } label: {
+                    Label("复制全部日志（诊断用）", systemImage: "doc.on.doc")
                 }
             }
         }
