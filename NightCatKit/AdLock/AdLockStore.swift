@@ -208,7 +208,7 @@ final class AdLockStore: ObservableObject {
             guard lstat(full, &st) == 0 else { continue }
             if (st.st_mode & S_IFMT) == S_IFDIR {
                 body(full, name, true)
-                if depth < maxDepth { genericWalk(full, depth + 1, maxDepth, body) }
+                if depth < maxDepth { genericWalk(full, depth: depth + 1, maxDepth: maxDepth, body) }
             } else {
                 body(full, name, false)
             }
