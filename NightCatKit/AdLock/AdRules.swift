@@ -180,57 +180,6 @@ enum AdRules {
         "qmadcache": "QQ音乐广告缓存",
         "xmlyadcache": "喜马拉雅广告缓存",
         "com.pinterest.pindiskcache.cnlaunchsplashfilediskcache": "菜鸟开屏广告缓存 (CNLaunchSplash)",
-        // 优量汇 GDT 全家桶（国内最常见的开屏广告 SDK）
-        "gdt": "腾讯优量汇广告 (GDT)",
-        "gdtcrash": "优量汇广告缓存 (GDTCrash)",
-        "gdtmec": "优量汇广告缓存 (GDTMEC)",
-        "gdtmecscript": "优量汇广告脚本缓存 (GDTMECSCRIPT)",
-        "gdtmedia": "优量汇广告素材 (GDTMedia)",
-        "tggdt": "优量汇广告 (TGGDT)",
-        "tencent_gdtimg": "优量汇广告图片缓存",
-        "tencent_gdtres": "优量汇广告资源缓存",
-        // 穿山甲 CSJ / Pangle 补充
-        "csjdatarulefiles": "穿山甲广告规则文件 (CSJDataRuleFiles)",
-        "csjlottieresources": "穿山甲广告 Lottie 资源",
-        "bu_splash_cache": "穿山甲开屏缓存",
-        "bu_nosplash_cache": "穿山甲非开屏缓存",
-        "cn_buadsdk_file_cache": "穿山甲文件缓存",
-        // 快手补充
-        "ksadcrash": "快手广告缓存 (KSAdCrash)",
-        "ksad_cookie": "快手广告 Cookie",
-        // TopOn / 聚合
-        "atadcache": "TopOn 广告缓存 (ATADCache)",
-        "anythinksdkagentevent": "TopOn 聚合广告事件",
-        "mcadcache": "聚合广告缓存 (MCADCache)",
-        // 京东直投 / TME / 其他 SDK
-        "jadcachename": "京东直投广告缓存 (JAD)",
-        "jadsdkpreloadcache": "京东直投预加载缓存",
-        "tmeadcachefinder": "TME 广告缓存",
-        "msadsdk": "广告 SDK 缓存 (MSAdSDK)",
-        "zjadsdkcache": "广告 SDK 缓存 (ZJAdSDK)",
-        "roipadsdk": "广告 SDK 缓存 (ROIPAdSDK)",
-        "flinkadimagecaches": "广告图片缓存 (FLinkAD)",
-        "ad_image_cache_incentive": "广告图片缓存",
-        "ad_cache_path": "广告缓存路径",
-        "adcached": "广告缓存 (AdCached)",
-        "launchads": "开屏广告缓存 (LaunchAds)",
-        "emklaunchad": "开屏广告 (EMKLaunchAD)",
-        "xcspalshadcache": "开屏广告缓存 (XCSpalshAdCache)",
-    ]
-
-    /// 目录名前缀（SDK 目录常带版本号/随机后缀，用前缀匹配）
-    static let adDirectoryPrefixes: [(prefix: String, label: String)] = [
-        ("com.csj", "穿山甲广告 SDK (CSJ)"),
-        ("com.bytedance.gromore", "GroMore 聚合广告"),
-        ("com.apangle", "穿山甲 Pangle"),
-        ("com.anythink", "TopOn 聚合广告"),
-        ("com.tradplus", "TradPlus 聚合广告"),
-        ("com.mintegral", "Mintegral 广告"),
-        ("com.ubix", "优比客思广告 (UBiX)"),
-        ("com.vungle", "Vungle 广告"),
-        ("beizi", "倍孜广告 (BeiZi)"),
-        ("all_ad_gif", "什么值得买广告 GIF 缓存"),
-        ("guoguo_guide_ads", "菜鸟引导广告缓存"),
     ]
 
     // MARK: - 泛匹配：单文件广告配置
@@ -252,16 +201,6 @@ enum AdRules {
         "xhlaunchad.plist": "XHLaunchAd 配置 (Plist)",
         "ad_splash.plist": "开屏广告配置 (Plist)",
         "wb_ad_cache.plist": "微博广告配置 (Plist)",
-        "__safedk_ads_dict.plist": "快手 safedk 广告配置 (Plist)",
-        "launchadsdata.plist": "什么值得买开屏配置 (Plist)",
-    ]
-
-    /// 配置文件名前缀（带版本/随机后缀的广告配置）
-    static let adConfigFilePrefixes: [(prefix: String, label: String)] = [
-        ("__safedk_", "快手 safedk 广告配置"),
-        ("appsetting.com.anythink", "TopOn 广告配置"),
-        ("com.anythink.", "TopOn 广告配置"),
-        ("csj_dynamiclayouttemplate", "穿山甲动态布局模板"),
     ]
 
     static let adConfigPatternExtensions: Set<String> = ["json", "plist"]
@@ -395,29 +334,6 @@ enum AdRules {
         "com.cainiao.cnwireless": [
             .init(relativePath: "Library/Caches/com.pinterest.PINDiskCache.CNLaunchSplashFileDiskCache", label: "菜鸟开屏广告缓存", risky: false),
         ],
-        "com.bilibili.inter": [
-            .init(relativePath: "Documents/BrandSplash", label: "B站品牌开屏广告", risky: false),
-            .init(relativePath: "Library/Caches/SplashAd", label: "B站开屏广告缓存", risky: false),
-            .init(relativePath: "Documents/SplashAd", label: "B站开屏广告", risky: false),
-        ],
-        "com.xunlei.mvideo": [
-            .init(relativePath: "Documents/XCSpalshAdCache", label: "迅雷开屏广告缓存", risky: false),
-            .init(relativePath: "Documents/splash", label: "迅雷开屏广告", risky: false),
-        ],
-        "com.smzdm.client.ios": [
-            .init(relativePath: "Documents/LaunchAds", label: "什么值得买开屏广告", risky: false),
-            .init(relativePath: "Documents/LaunchAdsData.plist", label: "什么值得买开屏配置", risky: false),
-        ],
-        "me.ele.ios.eleme": [
-            .init(relativePath: "Documents/EMKLaunchAD", label: "饿了么开屏广告", risky: false),
-            .init(relativePath: "Documents/ImagePreloadCache", label: "饿了么开屏预加载缓存", risky: false),
-        ],
-        "com.ss.iphone.ugc.lifeservices": [
-            .init(relativePath: "Library/Application Support/AWEGrouponLSSplashImages", label: "抖省省开屏广告图片", risky: false),
-        ],
-        "com.meituan.itakeaway": [
-            .init(relativePath: "Library/Caches/splash", label: "美团外卖开屏广告", risky: false),
-        ],
     ]
 
     /// 显示名映射（缺省回落 identifier 本身）
@@ -450,11 +366,6 @@ enum AdRules {
         "com.douban.frodo": "豆瓣",
         "com.cainiao.cnwireless": "菜鸟",
         "com.smzdm.client.ios": "什么值得买",
-        "com.bilibili.inter": "哔哩哔哩",
-        "com.xunlei.mvideo": "迅雷",
-        "me.ele.ios.eleme": "饿了么",
-        "com.ss.iphone.ugc.lifeservices": "抖省省",
-        "com.meituan.itakeaway": "美团外卖",
     ]
 
     // MARK: - 分类启发式（照搬 Erosion）
@@ -466,9 +377,6 @@ enum AdRules {
         let lower = name.lowercased()
         if neverTouchNames.contains(lower) { return nil }
         if let label = adDirectoryNames[lower] { return label }
-        for p in adDirectoryPrefixes {
-            if lower.hasPrefix(p.prefix) { return "\(p.label) (\(name))" }
-        }
         let tokens = boundaryTokens(name)
         guard tokens.contains("ad") || tokens.contains("ads") else { return nil }
         let modifiers: Set<String> = ["sdk", "splash", "launch", "cache", "banner", "interstitial", "mob"]
@@ -482,9 +390,6 @@ enum AdRules {
     static func classifyConfigFile(name: String) -> String? {
         let lower = name.lowercased()
         if let label = adConfigFileNames[lower] { return label }
-        for p in adConfigFilePrefixes {
-            if lower.hasPrefix(p.prefix) { return "\(p.label) (\(name))" }
-        }
         let ext = (lower as NSString).pathExtension
         guard adConfigPatternExtensions.contains(ext) else { return nil }
         let stem = (lower as NSString).deletingPathExtension
