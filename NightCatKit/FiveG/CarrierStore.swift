@@ -627,7 +627,7 @@ final class CarrierStore: ObservableObject {
         mutable[key] = newVersion
         // 备份原文件（只备份原始版本，标记在尾部的不覆盖备份）
         let backup = Self.backupDir + "/" + file.name + ".orig"
-        if mode(backup) == nil {
+        if self.mode(backup) == nil {
             try writeFile(backup, data, create: true)
         }
         let out = try PropertyListSerialization.data(fromPropertyList: mutable, format: .binary, options: 0)
