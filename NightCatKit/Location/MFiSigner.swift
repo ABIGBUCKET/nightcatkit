@@ -187,16 +187,6 @@ final class MFiSigner {
         // 第一层：tbs 顶层
         if let p = scan(bytes) { return p }
         // 第二层：tbs 各顶层 SEQ（SPKI SEQ 里的 BIT STRING）
-        func readLen(_ i: inout Int) -> Int? {
-            guard i < bytes.count else { return nil }
-            let first = bytes[i]; i += 1
-            if first < 0x80 { return Int(first) }
-            let n = Int(first & 0x7F)
-            guard n > 0, n <= 4, i + n <= bytes.count else { return nil }
-            var length = 0
-            for _ in 0..<n { length = (length << 8) | Int(bytes[i]); i += 1 }
-            return length
-        }
         var i = 0
         while i + 2 <= bytes.count {
             let tag = bytes[i]; i += 1
