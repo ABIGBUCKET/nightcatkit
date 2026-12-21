@@ -68,7 +68,12 @@ struct AppPickerView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let text):
-                ContentUnavailableView("扫描失败", systemImage: "exclamationmark.triangle", description: Text(text))
+                VStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(Color.secondary)
+                    Text("扫描失败").font(.headline)
+                    Text(text).font(.footnote).foregroundStyle(Color.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .ready(let count):
                 List(catalog.apps) { app in
                     Button {
@@ -92,9 +97,14 @@ struct AppPickerView: View {
                 }
                 .overlay {
                     if count == 0 {
-                        ContentUnavailableView("没有可用的第三方 App",
-                                               systemImage: "app.dashed",
-                                               description: Text("逃逸通道可能不可用（App Group 未放行时 LaunchServices 数据库也读不到）。"))
+                        VStack(spacing: 8) {
+                            Image(systemName: "app.dashed").font(.largeTitle).foregroundStyle(Color.secondary)
+                            Text("没有可用的第三方 App").font(.headline)
+                            Text("逃逸通道可能不可用（App Group 未放行时 LaunchServices 数据库也读不到）。")
+                                .font(.footnote).foregroundStyle(Color.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(24)
                     }
                 }
             }
@@ -154,7 +164,7 @@ final class RingtonesModel: ObservableObject {
                     guard FileManager.default.fileExists(atPath: dir) else { return [] }
                     let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
                     return names
-                        .filter { !$0.hasPrefix(".") && $0.pathExtension.lowercased() == "m4r" }
+                        .filter { !$0.hasPrefix(".") && (name as NSString).pathExtension.lowercased() == "m4r" }
                         .compactMap { name in
                             let path = dir + "/" + name
                             guard let st = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }

@@ -62,12 +62,14 @@ struct SignalTabView: View {
     }
 
     private var beautifySection: some View {
-        Section("状态栏美化") {
+        Section {
             NavigationLink {
                 BeautifyView()
             } label: {
                 Label("美化编辑器", systemImage: "sparkles")
             }
+        } header: {
+            Text("状态栏美化")
         } footer: {
             Text("运营商名 / 信号格数 / 时间 / 电量 / Wi-Fi / 隐藏图标，写完注销生效。")
         }
