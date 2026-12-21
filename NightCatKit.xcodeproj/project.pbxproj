@@ -164,6 +164,9 @@
 			isa = PBXGroup;
 			children = (
 				NC000000000000000000000004 /* LogStore.swift */,
+				NC000000000000000000000054 /* Hotd0g.swift */,
+				NC000000000000000000000055 /* Hotd0gShim.m */,
+				NC000000000000000000000056 /* Hotd0gShim.h */,
 				NC000000000000000000000020 /* worse_query.m */,
 				NC000000000000000000000021 /* GXEntitlementsReader.m */,
 				NC000000000000000000000022 /* GXCacheDirectory.m */,
@@ -208,9 +211,6 @@
 				NC000000000000000000000012 /* Localization.swift */,
 				NC000000000000000000000013 /* Support.swift */,
 				NC000000000000000000000053 /* SystemSounds.swift */,
-				NC000000000000000000000054 /* Hotd0g.swift */,
-				NC000000000000000000000055 /* Hotd0gShim.m */,
-				NC000000000000000000000056 /* Hotd0gShim.h */,
 			);
 			path = Sound;
 			sourceTree = "<group>";
@@ -346,8 +346,6 @@
 				NC000000000000000000000051B /* StatusBarConfig.swift in Sources */,
 				NC000000000000000000000052B /* BeautifyView.swift in Sources */,
 				NC000000000000000000000053B /* SystemSounds.swift in Sources */,
-				NC000000000000000000000054B /* Hotd0g.swift in Sources */,
-				NC000000000000000000000055B /* Hotd0gShim.m in Sources */,
 				NC000000000000000000000006B /* SecondStore.swift in Sources */,
 				NC000000000000000000000007B /* StatusBarArchive.swift in Sources */,
 				NC000000000000000000000008B /* BinaryPlist.swift in Sources */,
@@ -375,6 +373,8 @@
 				NC00000000000000000000001EB /* IAP2Link.swift in Sources */,
 				NC00000000000000000000001FB /* MFiSigner.swift in Sources */,
 				NC000000000000000000000020B /* worse_query.m in Sources */,
+				NC000000000000000000000054B /* Hotd0g.swift in Sources */,
+				NC000000000000000000000055B /* Hotd0gShim.m in Sources */,
 				NC000000000000000000000021B /* GXEntitlementsReader.m in Sources */,
 				NC000000000000000000000022B /* GXCacheDirectory.m in Sources */,
 				NC000000000000000000000023B /* GXCustomizationAccess.m in Sources */,
