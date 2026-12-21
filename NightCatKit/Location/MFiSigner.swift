@@ -96,7 +96,7 @@ final class MFiSigner {
             throw MFiSignerError.missingResource("identity.pk8")
         }
         certificateData = try Self.leafCertificate(fromPKCS7: p7b)
-        privateKey = try Self.privateKey(fromPKCS8: pk8)
+        privateKey = try Self.privateKey(fromPKCS8: pk8, certificate: certificateData)
         LogStore.shared.append("[mfi] leaf 证书 \(certificateData.count)B，私钥就绪")
     }
 
@@ -139,7 +139,76 @@ final class MFiSigner {
 
     // MARK: PKCS#8 → SecKey 私钥
 
-    static func privateKey(fromPKCS8 der: Data) throws -> SecKey {
+    /// 从证书里挖出 SPKI 的 65 字节非压缩公钥点（04||X||Y）。
+    /// cert = leafCertificate 的输出（Certificate 内容）；tbs 是它的第一个元素。
+    /// BIT STRING 藏在 tbs → SPKI SEQ 里，所以扫两层。匹配：66B、unused=0、
+    /// 首字节 0x04（00 + 04||X||Y = 66）。
+    static func publicKeyPoint(fromCertificate cert: Data) throws -> Data {
+        var top = DERReader(cert)
+        var certSeq = try top.readElement()     // Certificate 内容
+        var outer = DERReader(certSeq)
+        let tbs = try outer.readElement()       // tbsCertificate 内容
+        let bytes = [UInt8](tbs)
+
+        func readLen(_ i: inout Int) -> Int? {
+            guard i < bytes.count else { return nil }
+            let first = bytes[i]; i += 1
+            if first < 0x80 { return Int(first) }
+            let n = Int(first & 0x7F)
+            guard n > 0, n <= 4, i + n <= bytes.count else { return nil }
+            var length = 0
+            for _ in 0..<n { length = (length << 8) | Int(bytes[i]); i += 1 }
+            return length
+        }
+        // 单层扫描：BIT STRING 且 66B、unused=0、点首 0x04
+        func scan(_ b: [UInt8]) -> Data? {
+            func readLen(_ b: [UInt8], _ i: inout Int) -> Int? {
+                guard i < b.count else { return nil }
+                let first = b[i]; i += 1
+                if first < 0x80 { return Int(first) }
+                let n = Int(first & 0x7F)
+                guard n > 0, n <= 4, i + n <= b.count else { return nil }
+                var length = 0
+                for _ in 0..<n { length = (length << 8) | Int(b[i]); i += 1 }
+                return length
+            }
+            var i = 0
+            while i + 2 <= b.count {
+                let tag = b[i]; i += 1
+                guard let l = readLen(b, &i) else { return nil }
+                guard i + l <= b.count else { return nil }
+                if tag == 0x03, l == 66, b[i] == 0, i + 1 < b.count, b[i + 1] == 0x04 {
+                    return Data(b[(i + 1)..<(i + 66)])
+                }
+                i += l
+            }
+            return nil
+        }
+        // 第一层：tbs 顶层
+        if let p = scan(bytes) { return p }
+        // 第二层：tbs 各顶层 SEQ（SPKI SEQ 里的 BIT STRING）
+        func readLen(_ i: inout Int) -> Int? {
+            guard i < bytes.count else { return nil }
+            let first = bytes[i]; i += 1
+            if first < 0x80 { return Int(first) }
+            let n = Int(first & 0x7F)
+            guard n > 0, n <= 4, i + n <= bytes.count else { return nil }
+            var length = 0
+            for _ in 0..<n { length = (length << 8) | Int(bytes[i]); i += 1 }
+            return length
+        }
+        var i = 0
+        while i + 2 <= bytes.count {
+            let tag = bytes[i]; i += 1
+            guard let l = readLen(&i) else { break }
+            guard i + l <= bytes.count else { break }
+            if tag == 0x30, let p = scan(Array(bytes[i..<(i + l)])) { return p }
+            i += l
+        }
+        throw MFiSignerError.unsupported("证书里找不到 SPKI 公钥点")
+    }
+
+    static func privateKey(fromPKCS8 der: Data, certificate: Data? = nil) throws -> SecKey {
         var top = DERReader(der)
         var privateKeyInfo = try top.readElement()
         var p8 = DERReader(privateKeyInfo)
@@ -156,7 +225,8 @@ final class MFiSigner {
         let scalar = try s.readData(try s.readLength())
         guard scalar.count == 32 else { throw MFiSignerError.unsupported("EC scalar \(scalar.count)B") }
 
-        // [1] EXPLICIT publicKey：BIT STRING { 00, 04||X||Y }
+        // [1] EXPLICIT publicKey：BIT STRING { 00, 04||X||Y }。
+        // Reloc 的 identity.pk8 内层没带公钥 → 从 leaf 证书的 SPKI 拿。
         var publicKey = Data()
         if !s.isAtEnd {
             try s.expectTag(0xA1, "EC publicKey [1]")
@@ -168,8 +238,11 @@ final class MFiSigner {
             if let first = point.first, first == 0 { point = point.dropFirst() }
             publicKey = point
         }
-        guard publicKey.count == 65, publicKey.first == 0x04 else {
-            throw MFiSignerError.unsupported("EC public key \(publicKey.count)B")
+        if !(publicKey.count == 65 && publicKey.first == 0x04) {
+            guard let certificate, !certificate.isEmpty else {
+                throw MFiSignerError.unsupported("EC public key \(publicKey.count)B，且无证书可兜底")
+            }
+            publicKey = try publicKeyPoint(fromCertificate: certificate)
         }
         // SEC1 uncompressed private key: 04 || scalar(32) || X(32) || Y(32)
         let sec1 = Data([0x04]) + scalar + publicKey.dropFirst()

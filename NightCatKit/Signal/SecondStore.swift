@@ -75,7 +75,22 @@ final class SecondStore: ObservableObject {
 
     /// Consumes a sandbox extension covering the SpringBoard directory.
     /// Returns the handle; caller must worse_query_release() it when done.
+    /// Handle == -1 means a hotd0g grant (process-wide, release is a no-op).
     private func acquireSpringBoardAccess() throws -> (handle: Int64, group: String) {
+        // Route 1: hotd0g (VoiceShortcuts bookmark route). On iOS 27.2
+        // containermanagerd refuses to mint worse_query tokens for plain
+        // /var/mobile paths (return=-6), but hotd0g covers them.
+        do {
+            Hotd0g.installLogger()
+            try Hotd0g.grant(Self.springBoardDir)
+            log.append("[escape] hotd0g 通道成功（SpringBoard）")
+            return (-1, "hotd0g")
+        } catch {
+            log.append("[escape] hotd0g 通道失败：\(error.localizedDescription)")
+        }
+
+        // Route 2: worse_query fallback (works for container-managed targets
+        // and on iOS versions where the token mint is still permissive).
         let candidates = Self.candidateGroups()
         guard !candidates.isEmpty else { throw SecondError.noAppGroup }
         log.append("[escape] 可用 App Group：\(candidates.joined(separator: ", "))")

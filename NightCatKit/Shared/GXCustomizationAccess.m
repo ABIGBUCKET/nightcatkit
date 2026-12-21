@@ -5,6 +5,7 @@
 #import "GXEntitlementsReader.h"
 #import "GXLaunchServicesDatabase.h"
 #import "worse_query.h"
+#import "Hotd0gShim.h"
 #import <UIKit/UIKit.h>
 #include <sys/stat.h>
 #include <sys/mount.h>
@@ -437,11 +438,36 @@ static void GXDiscoverLaunchPaths(void) {
         return result;
     }
 }
+// Synthetic handle for hotd0g grants: the shim already consumed a process-wide
+// extension, so there is nothing to release. worse_query_release skips it.
+#define GX_HOTD0G_HANDLE 0x48443047LL /* "HD0G" */
+
 + (int64_t)acquirePath:(NSString *)path {
     for (NSString *group in GXEntitlementsReader.usableAppGroups) {
         // The final flag skips an unprivileged preflight stat; no target is created.
         int64_t handle = worse_query(path, group, false, true);
         if (handle >= 0) return handle;
+    }
+    // hotd0g fallback: iOS 27.2 containermanagerd refuses to mint worse_query
+    // tokens for plain /var/mobile paths (return=-6). The bookmark route covers
+    // /var/mobile/Library, and the PhotosFileProvider route covers
+    // /var/mobile/Container* and /var/mobile/Media.
+    {
+        NSString *p = [path hasPrefix:@"/var/"] ? [@"/private" stringByAppendingString:path] : path;
+        BOOL mediaClass = [p hasPrefix:@"/private/var/mobile/Container"] || [p hasPrefix:@"/private/var/mobile/Media"];
+        NSDictionary *grant = mediaClass ? hd_photos_grant(p) : hd_grant_path(p);
+        if (![grant[@"ok"] isEqual:@YES]) {
+            // Walk up to the nearest ancestor that still grants, so a not-yet-
+            // existing leaf directory inside an accessible tree still works.
+            NSString *probe = p;
+            for (int i = 0; i < 6 && ![grant[@"ok"] isEqual:@YES]; i++) {
+                NSRange slash = [probe rangeOfString:@"/" options:NSBackwardsSearch];
+                if (slash.location == 0 || slash.location == NSNotFound) break;
+                probe = [probe substringToIndex:slash.location];
+                grant = mediaClass ? hd_photos_grant(probe) : hd_grant_path(probe);
+            }
+        }
+        if ([grant[@"ok"] isEqual:@YES]) return GX_HOTD0G_HANDLE;
     }
     return -1;
 }

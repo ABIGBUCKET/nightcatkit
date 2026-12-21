@@ -161,6 +161,7 @@ int64_t worse_query(NSString *target, NSString *group, bool alt_flags, bool crea
 
 // You should probably call this when you're done
 void worse_query_release(int64_t handle) {
+    if (handle == 0x48443047LL) { wq_log(@"Release skipped: hotd0g grant (process-wide)"); return; }
     if (handle < 0) { wq_log(@"Release skipped: invalid handle=%lld", (long long)handle); return; }
     sandbox_extension_release_fn release_extension = (sandbox_extension_release_fn)dlsym(RTLD_DEFAULT, "sandbox_extension_release");
     if (release_extension) {

@@ -95,7 +95,20 @@ final class CarrierStore: ObservableObject {
     // MARK: - Escape
 
     /// 消费一个覆盖 Overlay 目录的沙盒扩展；用完必须 worse_query_release。
+    /// Handle == -1 表示 hotd0g 授权（进程级，release 是 no-op）。
     private func acquireOverlayAccess(createDir: Bool = false) throws -> (handle: Int64, group: String) {
+        // Route 1: hotd0g — iOS 27.2 上 containermanagerd 不给裸 /var/mobile
+        // 路径签发 worse_query token（-6），hotd0g 的书签路线可以。
+        do {
+            Hotd0g.installLogger()
+            try Hotd0g.grant(Self.overlayDir)
+            log.append("[escape] hotd0g 通道成功（Overlay）")
+            return (-1, "hotd0g")
+        } catch {
+            log.append("[escape] hotd0g 通道失败：\(error.localizedDescription)")
+        }
+
+        // Route 2: worse_query fallback。
         let candidates = Self.candidateGroups()
         guard !candidates.isEmpty else { throw CarrierError.noAppGroup }
         log.append("[escape] 可用 App Group：\(candidates.joined(separator: ", "))")

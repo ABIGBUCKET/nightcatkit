@@ -139,15 +139,23 @@ final class RingtonesModel: ObservableObject {
     @Published private(set) var items: [Ringtone] = []
     @Published private(set) var busy = false
 
-    /// worse_query 拿铃声目录的沙盒扩展；POSIX 操作在扩展存续期间有效。
-    /// nonisolated：后台线程直接调用（MainActor 隔离的方法不能进逃逸闭包）。
+    /// 拿铃声目录（/var/mobile/Media/Ringtones）的沙盒访问。
+    /// hotd0g photos 路线优先（27.2 上 worse_query 对 Media 路径 -6），
+    /// worse_query 后备。nonisolated：后台线程直接调用。
     nonisolated private func withEscape<T>(_ body: (Int64) throws -> T) throws -> T {
+        do {
+            Hotd0g.installLogger()
+            try Hotd0g.grantPhotos(RingtonesModel.dir)
+            return try body(-1)
+        } catch {
+            LogStore.shared.append("[escape] hotd0g 铃声通道失败：\(error.localizedDescription)")
+        }
         var handle = worse_query(RingtonesModel.dir, SoundApps.wechat.id, false, true)
         if handle < 0 {
             handle = worse_query(RingtonesModel.dir, SoundApps.wechat.id, true, true)
         }
         guard handle >= 0 else {
-            throw CustomizationFailure("无法逃逸到铃声目录（App Group 未放行 / 系统版本不支持）")
+            throw CustomizationFailure("无法逃逸到铃声目录（hotd0g 与 worse_query 都不可用）")
         }
         defer { worse_query_release(handle) }
         return try body(handle)
