@@ -496,6 +496,22 @@ final class CarrierStore: ObservableObject {
     }
 
     private func chmodDir(_ dirMode: mode_t, files: mode_t) throws {
+        // 诊断：chmod 前记录 Overlay 目录的属主/权限/标志，定位 EPERM 根因。
+        var st = stat()
+        if stat(Self.overlayDir, &st) == 0 {
+            let modeBits = st.st_mode & 0o7777
+            let flags = st.st_flags
+            log.append("[diag] Overlay stat: mode=0o\(String(modeBits, radix: 8)) uid=\(st.st_uid) gid=\(st.st_gid) flags=0x\(String(flags, radix: 16))")
+            // 若被加了不可变标志，chmod 必 EPERM，先走 shim 的 chflags 清掉（自带 grant 续期与重试）。
+            if (flags & 0x2) != 0 {
+                do {
+                    try Hotd0g.setLocked(Self.overlayDir, false)
+                    log.append("[diag] Overlay UF_IMMUTABLE 已通过 shim 清除")
+                } catch {
+                    log.append("[diag] Overlay chflags 清除失败: \(error.localizedDescription)")
+                }
+            }
+        }
         if chmod(Self.overlayDir, dirMode) != 0 {
             throw CarrierError.io("chmod Overlay: " + String(cString: strerror(errno)))
         }
