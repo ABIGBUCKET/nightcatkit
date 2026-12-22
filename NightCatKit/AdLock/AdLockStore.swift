@@ -11,6 +11,7 @@
 
 import Foundation
 import Darwin
+import UIKit
 
 struct AdHit: Identifiable {
     let id: String                     // containerID|relPath
@@ -31,6 +32,23 @@ struct AdHit: Identifiable {
 @MainActor
 final class AdLockStore: ObservableObject {
     static let shared = AdLockStore()
+
+    // MARK: - 崩溃定位追踪（写入 App 沙盒，崩溃后下次启动复制到剪贴板，便于无堆栈定位）
+    private static let tracePath: String = {
+        let dir = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? NSTemporaryDirectory()
+        return (dir as NSString).appendingPathComponent("adlock-trace.log")
+    }()
+    private static func trace(_ s: String) {
+        let line = "\(s)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        let fd = tracePath.withCString { open($0, O_CREAT | O_WRONLY | O_APPEND, 0o644) }
+        guard fd >= 0 else { return }
+        data.withUnsafeBytes { _ = Darwin.write(fd, $0.baseAddress, data.count) }
+        fsync(fd)
+        close(fd)
+    }
+    private static func resetTrace() { _ = unlink(tracePath) }
+    private static func readTrace() -> String? { try? String(contentsOfFile: tracePath, encoding: .utf8) }
 
     private static let whitelistKey = "nightcat.adBlocker.whitelistBundles.v1"
     private static let lockedKey = "nightcat.adBlocker.lockedTargets.v1"
@@ -67,6 +85,12 @@ final class AdLockStore: ObservableObject {
         if let d = UserDefaults.standard.data(forKey: AdLockStore.lockedRecordsKey),
            let r = try? JSONDecoder().decode([LockedRecord].self, from: d) {
             lockedCount = r.count
+        }
+        // 上次扫描若崩溃，把崩溃前的分步 trace 复制到剪贴板（诊断用），随后清除。
+        if let t = Self.readTrace(), !t.isEmpty {
+            UIPasteboard.general.string = "NC-ADLOCK-TRACE\n" + t
+            log.append("[trace] 上次扫描崩溃前日志已复制到剪贴板（\(t.count) 字符），请点「复制全部日志」或直接粘贴")
+            Self.resetTrace()
         }
     }
 
@@ -145,8 +169,11 @@ final class AdLockStore: ObservableObject {
         busy = true
         lastScanError = nil
         progressText = "枚举容器目录…"
+        Self.resetTrace()
+        Self.trace("S: scan() called")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
+            Self.trace("S: bg start")
             var hits: [AdHit] = []
             var containers = 0
             var usable = false
@@ -161,6 +188,7 @@ final class AdLockStore: ObservableObject {
                         if let n = record["name"] as? String { names[bundleID] = n }
                     }
                 }
+                Self.trace("S: applications done names=\(names.count)")
 
                 let roots: [(String, String)] = [
                     ("/private/var/mobile/Containers/Data/Application", "App"),
@@ -169,19 +197,24 @@ final class AdLockStore: ObservableObject {
                 for (root, kind) in roots {
                     // 父目录一次授权：hotd0g grant 是进程级沙盒扩展，覆盖整棵
                     // 子树 —— 300 个容器只授权 1 次，不再逐容器空转。
+                    Self.trace("S: acquire begin \(root)")
                     let parentLease = GXCustomizationAccess.acquirePath(root)
+                    Self.trace("S: acquire lease=\(parentLease)")
                     let parentGranted = parentLease >= 0
                     if parentLease > 0 { defer { worse_query_release(parentLease) } }
                     let entries = Self.listDir(root)
+                    Self.trace("S: listDir n=\(entries.count)")
                     for uuid in entries {
                         let path = root + "/" + uuid
                         // 容器身份来自 metadata plist（MCContainerBundleID）。
+                        Self.trace("S: cont \(containers + 1) \(uuid)")
                         let id = Self.containerIdentity(path) ?? uuid
                         let name = kind == "AppGroup" ? (names[id] ?? id) : (names[id] ?? id)
                         containers += 1
                         if containers % 20 == 0 {
                             self.progressText = "已扫描 \(containers) 个容器…"
                         }
+                        Self.trace("S: scanContainer \(containers) id=\(id)")
                         self.scanContainer(path: path, kind: kind, id: id, name: name,
                                            into: &hits, usable: &usable, skipped: &skipped,
                                            parentGranted: parentGranted)
@@ -243,8 +276,11 @@ final class AdLockStore: ObservableObject {
         guard !busy else { return }
         busy = true
         progressText = "诊断全部 App 缓存目录…"
+        Self.resetTrace()
+        Self.trace("D: diagnose() called")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
+            Self.trace("D: bg start")
             var out = "NC-ADLOCK-DIAG-BEGIN\n"
             var names: [String: String] = [:]
             var containerToBundle: [String: String] = [:]
@@ -254,14 +290,20 @@ final class AdLockStore: ObservableObject {
                     if let c = record["container"] as? String { containerToBundle[c] = bundleID }
                 }
             }
+            Self.trace("D: applications done names=\(names.count) containers=\(containerToBundle.count)")
             let root = "/private/var/mobile/Containers/Data/Application"
+            Self.trace("D: acquire begin \(root)")
             let lease = GXCustomizationAccess.acquirePath(root)
+            Self.trace("D: acquire lease=\(lease)")
             if lease < 0 {
                 out += "acquirePath failed \(lease)\nNC-ADLOCK-DIAG-END"
             } else {
                 defer { worse_query_release(lease) }
-                for uuid in Self.listDir(root) {
+                let _uuids = Self.listDir(root)
+                Self.trace("D: listDir n=\(_uuids.count)")
+                for uuid in _uuids {
                     let path = root + "/" + uuid
+                    Self.trace("D: cont \(uuid)")
                     // 身份解析：优先 LaunchServices 反查（container→bundleID），
                     // 其次 metadata plist（iOS 27 已不可靠），最后 UUID 兜底。
                     let id = containerToBundle[path] ?? Self.containerIdentity(path) ?? uuid
