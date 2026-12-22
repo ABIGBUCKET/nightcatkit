@@ -361,12 +361,15 @@ final class AdLockStore: ObservableObject {
         defer { closedir(dh) }
         var out: [String] = []
         while let entry = readdir(dh) {
-            let name = withUnsafePointer(to: &entry.pointee.d_name) {
-                $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) {
-                    String(cString: $0)
+            let len = Int(entry.pointee.d_namlen)
+            if len <= 0 || len > 1023 { continue }   // 严格上界，杜绝 withMemoryRebound 越界崩溃
+            var name = ""
+            withUnsafePointer(to: &entry.pointee.d_name) { p in
+                p.withMemoryRebound(to: CChar.self, capacity: len) { c in
+                    name = String(cString: c)
                 }
             }
-            if name == "." || name == ".." { continue }
+            if name.isEmpty || name == "." || name == ".." { continue }
             out.append(name)
         }
         return out
@@ -376,12 +379,16 @@ final class AdLockStore: ObservableObject {
     private static func genericWalk(_ dir: String, depth: Int, maxDepth: Int,
                                     _ body: (_ full: String, _ name: String, _ isDir: Bool) -> Void) {
         guard depth <= maxDepth else { return }
-        for name in listEntries(dir) {
+        Self.trace("GW> d\(depth) \(dir)")
+        let entries = listEntries(dir)
+        Self.trace("GW< d\(depth) n=\(entries.count)")
+        for name in entries {
             guard !name.hasPrefix(".") else { continue }
             if AdRules.neverTouchNames.contains(name.lowercased()) { continue }
             let full = dir + "/" + name
             var st = stat()
             guard lstat(full, &st) == 0 else { continue }
+            Self.trace("GWi d\(depth) \(String(name.prefix(60)))")
             if (st.st_mode & S_IFMT) == S_IFDIR {
                 body(full, name, true)
                 if depth < maxDepth { genericWalk(full, depth: depth + 1, maxDepth: maxDepth, body) }
