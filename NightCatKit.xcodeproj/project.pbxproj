@@ -1,4 +1,4 @@
-﻿// !$*UTF8*$!
+// !$*UTF8*$!
 {
 	archiveVersion = 1;
 	classes = ();
@@ -448,7 +448,7 @@
 				CURRENT_PROJECT_VERSION = 9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NightCatKit/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "澶滅尗宸ュ叿绠?;
+				INFOPLIST_KEY_CFBundleDisplayName = "夜猫工具箱";
 				MARKETING_VERSION = 1.9.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nightcat.kit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -467,7 +467,7 @@
 				CURRENT_PROJECT_VERSION = 9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NightCatKit/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "澶滅尗宸ュ叿绠?;
+				INFOPLIST_KEY_CFBundleDisplayName = "夜猫工具箱";
 				MARKETING_VERSION = 1.9.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nightcat.kit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
