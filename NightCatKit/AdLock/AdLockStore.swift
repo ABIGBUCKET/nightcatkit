@@ -361,8 +361,10 @@ final class AdLockStore: ObservableObject {
         defer { closedir(dh) }
         var out: [String] = []
         while let entry = readdir(dh) {
-            let name = withUnsafeBytes(of: entry.pointee.d_name) {
-                String(cString: $0.bindMemory(to: CChar.self).baseAddress!)
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) {
+                    String(cString: $0)
+                }
             }
             if name == "." || name == ".." { continue }
             out.append(name)
@@ -394,8 +396,10 @@ final class AdLockStore: ObservableObject {
         defer { closedir(dh) }
         var out: [String] = []
         while let entry = readdir(dh) {
-            let name = withUnsafeBytes(of: entry.pointee.d_name) {
-                String(cString: $0.bindMemory(to: CChar.self).baseAddress!)
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) {
+                    String(cString: $0)
+                }
             }
             if name == "." || name == ".." { continue }
             var st = stat()
@@ -409,13 +413,32 @@ final class AdLockStore: ObservableObject {
     /// 读取容器 metadata plist 的 MCContainerBundleID（App 数据容器 = bundleID，
     /// AppGroup 容器 = group ID）。读不到就返回 nil（用 UUID 兜底）。
     private static func containerIdentity(_ container: String) -> String? {
-        let meta = container + "/.com.apple.mobile_container_manager.metadata.plist"
-        guard let data = NSData(contentsOfFile: meta) as Data?,
-              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)
-              as? [String: Any],
-              let id = plist["MCContainerBundleID"] as? String
-        else { return nil }
-        return id
+        // 用 xattr 读取容器身份（与 ObjC GXContainerIdentity 同源），避免对 300 个
+        // App 的 metadata.plist 逐个 PropertyListSerialization —— 后者遇到个别畸形
+        // plist 可能在解析器内部崩溃，这正是诊断/扫描必崩、而 AppPicker/resolveApp
+        // 不崩的原因（它们走 csstore / xattr，不解析 metadata.plist）。
+        let keys = ["com.apple.containermanager.identity", "com.apple.containermanager.identifier"]
+        for key in keys {
+            var buf = [UInt8](repeating: 0, count: 4096)
+            let len = container.withCString { cp in
+                key.withCString { kp in
+                    getxattr(cp, kp, &buf, 4095, 0, XATTR_NOFOLLOW)
+                }
+            }
+            if len <= 0 { continue }
+            guard let text = String(bytes: buf[0..<len], encoding: .utf8), !text.isEmpty else { continue }
+            for rawLine in text.split(separator: "\n") {
+                let line = rawLine.trimmingCharacters(in: .whitespaces)
+                if line.hasPrefix("identifier:") {
+                    return String(line.dropFirst("identifier:".count)).trimmingCharacters(in: .whitespaces)
+                }
+            }
+            if key.hasSuffix(".identifier") {
+                let v = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !v.isEmpty { return v }
+            }
+        }
+        return nil
     }
 
     private func scanContainer(path: String, kind: String, id: String, name: String,
@@ -725,8 +748,10 @@ final class AdLockStore: ObservableObject {
         guard let dh = opendir(path) else { throw Self.io("opendir") }
         defer { closedir(dh) }
         while let entry = readdir(dh) {
-            let name = withUnsafeBytes(of: entry.pointee.d_name) {
-                String(cString: $0.bindMemory(to: CChar.self).baseAddress!)
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) {
+                    String(cString: $0)
+                }
             }
             if name == "." || name == ".." || name == AdRules.sentinelName { continue }
             let full = path + "/" + name
@@ -762,8 +787,10 @@ final class AdLockStore: ObservableObject {
         guard let dh = opendir(path) else { return 0 }
         defer { closedir(dh) }
         while let entry = readdir(dh) {
-            let name = withUnsafeBytes(of: entry.pointee.d_name) {
-                String(cString: $0.bindMemory(to: CChar.self).baseAddress!)
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) {
+                    String(cString: $0)
+                }
             }
             if name == "." || name == ".." { continue }
             var st = stat()
