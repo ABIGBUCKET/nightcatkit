@@ -450,6 +450,7 @@ final class AdLockStore: ObservableObject {
             skipped += 1
             return
         }
+        Self.trace("SC \(id) enter")
         var lease: Int64 = -1
         if !parentGranted {
             lease = GXCustomizationAccess.acquirePath(path)
@@ -469,7 +470,9 @@ final class AdLockStore: ObservableObject {
             guard lstat(full, &st) == 0 else { return }  // 只报磁盘上真实存在的
             var hit = self.makeHit(rule: rule, containerKind: kind, containerID: id,
                                    containerName: name, containerPath: path)
+            Self.trace("SC \(id) hit \(rule.relativePath)")
             self.fill(&hit, at: full, st: st)
+            Self.trace("SC \(id) sized \(rule.relativePath)=\(hit.sizeBytes)")
             hits.append(hit)
         }
 
@@ -490,6 +493,7 @@ final class AdLockStore: ObservableObject {
         let walkRoots: [String] = kind == "AppGroup"
             ? [path]
             : AdRules.shallowScanRoots.map { path + "/" + $0 }
+        Self.trace("SC \(id) genwalk begin")
         for root in walkRoots {
             Self.genericWalk(root, depth: 1, maxDepth: maxDepth) { full, name, isDir in
                 let rel = full.hasPrefix(path + "/") ? String(full.dropFirst(path.count + 1)) : name
@@ -507,6 +511,7 @@ final class AdLockStore: ObservableObject {
                 }
             }
         }
+        Self.trace("SC \(id) genwalk end")
 
         // —— 第 3 层：旧精确表 + 通用配置文件名兜底（addHit 幂等去重）——
         for rule in AdRules.all {
@@ -518,6 +523,7 @@ final class AdLockStore: ObservableObject {
                               relativePath: base + "/" + configName, kind: format, risky: false))
             }
         }
+        Self.trace("SC \(id) done")
     }
 
     private func makeHit(rule: AdRule, containerKind: String, containerID: String,
@@ -532,7 +538,9 @@ final class AdLockStore: ObservableObject {
         hit.mode = Self.modeText(st.st_mode)
         let locked = (st.st_mode & 0o777) == (hit.rule.isConfig ? 0o444 : 0o555)
         hit.locked = locked
-        if (st.st_mode & S_IFMT) == S_IFREG {
+        let ftype = st.st_mode & S_IFMT
+        if ftype == S_IFREG || ftype == S_IFLNK {
+            // 符号链接不再用 directorySize 跟随目标目录（可能指向深树/巨树/环 → 爆栈）
             hit.sizeBytes = Int64(st.st_size)
         } else {
             hit.sizeBytes = Self.directorySize(path)
@@ -782,11 +790,15 @@ final class AdLockStore: ObservableObject {
         guard lstat(path, &st) == 0 else { throw Self.io("lstat after restore") }
     }
 
-    private static func directorySize(_ path: String) -> Int64 {
+    private static func directorySize(_ path: String, _ depth: Int = 0) -> Int64 {
+        guard depth < 40 else { return 0 }   // 防深层目录递归爆栈
         var total: Int64 = 0
         guard let dh = opendir(path) else { return 0 }
         defer { closedir(dh) }
+        var seen = 0
         while let entry = readdir(dh) {
+            seen += 1
+            if seen > 20000 { break }        // 防超多条目卡死
             let name = withUnsafePointer(to: &entry.pointee.d_name) {
                 $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) {
                     String(cString: $0)
@@ -795,9 +807,10 @@ final class AdLockStore: ObservableObject {
             if name == "." || name == ".." { continue }
             var st = stat()
             if lstat(path + "/" + name, &st) == 0 {
-                if (st.st_mode & S_IFMT) == S_IFDIR {
-                    total += directorySize(path + "/" + name)
-                } else {
+                let ft = st.st_mode & S_IFMT
+                if ft == S_IFDIR {
+                    total += directorySize(path + "/" + name, depth + 1)
+                } else if ft != S_IFLNK {
                     total += Int64(st.st_size)
                 }
             }
