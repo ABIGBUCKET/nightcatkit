@@ -32,6 +32,8 @@ for name in certificate.p7b identity.pk8; do
   [[ -s "NightCatKit/Location/MFi/$name" ]] || { echo "Error: missing $name" >&2; exit 1; }
 done
 
+mkdir -p build
+set +e
 xcodebuild -quiet \
   -project NightCatKit.xcodeproj \
   -target NightCatKit \
@@ -43,7 +45,17 @@ xcodebuild -quiet \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY="" \
   DEVELOPMENT_TEAM="" \
-  build
+  build > build/xcbuild.log 2>&1
+rc=$?
+set -e
+if [ $rc -ne 0 ]; then
+  cp build/xcbuild.log "$out/NightCatKit_xcodebuild.log"
+  echo "=== BUILD FAILED (rc=$rc) — compiler errors: ==="
+  grep -E "error:" build/xcbuild.log | head -60 || true
+  tail -40 build/xcbuild.log || true
+  exit 1
+fi
+tail -5 build/xcbuild.log
 
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
