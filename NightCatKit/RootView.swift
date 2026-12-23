@@ -92,40 +92,8 @@ struct NCHeroCard: View {
     var tone: NCStatusTone = .idle
 
     var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(LinearGradient(colors: [NCTheme.accent, NCTheme.accent.opacity(0.62)],
-                                         startPoint: .topLeading,
-                                         endPoint: .bottomTrailing))
-                    .frame(width: 46, height: 46)
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.headline)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 4)
-            if let badge, !badge.isEmpty {
-                Text(badge)
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(tone.color.opacity(0.14), in: Capsule())
-                    .foregroundStyle(tone.color)
-                    .lineLimit(1)
-            }
-        }
-        .padding(.vertical, 6)
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+        // 顶部品牌大标题卡已移除（用户反馈"最上面那个大标题没必要存在"）；保留类型以兼容各页调用，渲染为空。
+        EmptyView()
     }
 }
 
