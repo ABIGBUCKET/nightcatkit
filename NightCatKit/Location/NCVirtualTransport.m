@@ -172,11 +172,14 @@ static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
 #pragma mark - NCVirtualTransport
 
 // 写入 Swift 侧 LogStore（注入页「查看全部日志」可读）。
+// 注意：LogStore 是纯 Swift 类（非 NSObject、shared/append 无 ObjC selector），
+// 用 objc_msgSend 调它会 EXC_BAD_ACCESS 崩溃（build29 闪退真凶）。
+// 改为 post LogStore 已监听的统一通知（NightCat.worse_query.log，取 userInfo["message"]），
+// 线程安全，也是项目约定的跨语言日志入口。
 static void NCLog(NSString *msg) {
-    Class cls = NSClassFromString(@"NightCatKit.LogStore");
-    if (!cls) return;
-    id store = ((id(*)(id, SEL))objc_msgSend)(cls, NSSelectorFromString(@"shared"));
-    if (store) ((void(*)(id, SEL, NSString *))objc_msgSend)(store, NSSelectorFromString(@"append:"), msg);
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"NightCat.worse_query.log"
+                                                        object:nil
+                                                      userInfo:@{@"message": msg ?: @""}];
 }
 
 static NSString *NCHexPrefix(NSData *d, NSUInteger n) {
