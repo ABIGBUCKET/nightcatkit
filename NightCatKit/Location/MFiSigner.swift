@@ -241,7 +241,7 @@ final class MFiSigner {
 
         // 不同 iOS 版本对 SecKeyCreateWithData 的 EC 私钥格式要求不一，
         // 逐个尝试并记录（iOS 27 上 X9.63 裸块会报 -50，DER 通常可过）。
-        let attempts: [(String, Data, [String: Any])] = [
+        let attempts: [(String, Data, [CFString: Any])] = [
             ("X9.63(04||d||X||Y)", sec1, [
                 kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
                 kSecAttrKeyClass: kSecAttrKeyClassPrivate,
