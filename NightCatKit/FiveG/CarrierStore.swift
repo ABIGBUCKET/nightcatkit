@@ -613,8 +613,9 @@ final class CarrierStore: ObservableObject {
 
     private static func ipccBundlesLockedOnDisk() -> Bool {
         var st = stat()
+        // 以目录真实权限为准（无写位 = 已锁 0555）；标记文件只作兜底，避免"标记还在但目录已解锁"误报。
+        if stat(carrierBundlesDir, &st) == 0 { return (st.st_mode & 0o222) == 0 }
         if lstat(ipccBundleLockFlag, &st) == 0 { return true }
-        if lstat(carrierBundlesDir, &st) == 0 { return (st.st_mode & 0o222) == 0 }
         return false
     }
 
@@ -647,6 +648,7 @@ final class CarrierStore: ObservableObject {
             try writeFile(backup, data, create: true)
         }
         let out = try PropertyListSerialization.data(fromPropertyList: mutable, format: .binary, options: 0)
+        clearImmutableIfNeeded(file.path)
         _ = chmod(file.path, 0o644)
         try writeFile(file.path, out, create: false)
         guard let check = readFile(file.path), check == out else {
@@ -670,6 +672,7 @@ final class CarrierStore: ObservableObject {
             guard let data = self.readFile(backup) else {
                 throw CarrierError.io("没有 \(file.name) 的备份")
             }
+            self.clearImmutableIfNeeded(file.path)
             _ = chmod(file.path, 0o644)
             try self.writeFile(file.path, data, create: false)
             guard let check = self.readFile(file.path), check == data else {
@@ -679,26 +682,76 @@ final class CarrierStore: ObservableObject {
         }
     }
 
+    /// 诊断用：路径 stat 摘要（权限 / 属主 / 标志）
+    private func pathDiag(_ path: String) -> String {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return "stat失败(errno=\(errno))" }
+        return "mode=0o\(String(st.st_mode & 0o7777, radix: 8)) uid=\(st.st_uid) flags=0x\(String(st.st_flags, radix: 16))"
+    }
+
+    /// 被加了 UF_IMMUTABLE 标志的目录/文件，chmod 必 EPERM；先用 hotd0g shim 清掉。
+    private func clearImmutableIfNeeded(_ path: String) {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return }
+        guard (st.st_flags & 0x2) != 0 else { return }
+        do {
+            try Hotd0g.setLocked(path, false)
+            log.append("[ipcc] 已清除不可变标志（UF_IMMUTABLE）：\(path)")
+        } catch {
+            log.append("[ipcc] 清除不可变标志失败：\(error.localizedDescription)")
+        }
+    }
+
     /// 锁定 Carrier Bundles（0555）防系统重刷 IPCC；解锁恢复 0755。
+    /// 幂等：目录已经是只读（无写位）时直接视为成功，不重复 chmod——
+    /// 已锁目录再 chmod 可能因 UF_IMMUTABLE / 授权失效返回 EPERM，之前会把「一键」整条流程打断。
     private func lockIPCCBundles(_ locked: Bool) throws {
+        _ = try? Hotd0g.grant(Self.carrierBundlesDir)
+        clearImmutableIfNeeded(Self.carrierBundlesDir)
+        var st = stat()
         if locked {
-            if chmod(Self.carrierBundlesDir, 0o555) != 0 {
-                throw CarrierError.io("chmod 0555: " + String(cString: strerror(errno)))
+            if stat(Self.carrierBundlesDir, &st) == 0, (st.st_mode & 0o222) == 0 {
+                log.append("[ipcc] Carrier Bundles 已是只读（\(pathDiag(Self.carrierBundlesDir))），无需重复加锁")
+                return
             }
-            let flag = O_CREAT | O_WRONLY | O_TRUNC
-            let fd = open(Self.ipccBundleLockFlag, flag, 0o444)
-            if fd >= 0 { close(fd) }
-            var st = stat()
-            guard lstat(Self.carrierBundlesDir, &st) == 0, (st.st_mode & 0o777) == 0o555 else {
-                throw CarrierError.io("权限回读校验失败")
+            // 先建锁定标记（目录锁成 0555 后就写不进去了）
+            let fd = open(Self.ipccBundleLockFlag, O_CREAT | O_WRONLY | O_TRUNC, 0o444)
+            if fd >= 0 {
+                close(fd)
+                _ = chmod(Self.ipccBundleLockFlag, 0o444)
+            }
+            if chmod(Self.carrierBundlesDir, 0o555) != 0 {
+                let firstErr = errno
+                log.append("[ipcc] chmod 0555 失败（errno=\(firstErr)：\(String(cString: strerror(firstErr)))），清理标志并重新授权后重试；\(pathDiag(Self.carrierBundlesDir))")
+                clearImmutableIfNeeded(Self.carrierBundlesDir)
+                _ = try? Hotd0g.grant(Self.carrierBundlesDir)
+                if chmod(Self.carrierBundlesDir, 0o555) != 0 {
+                    let secondErr = errno
+                    // 再读一次：如果实际上已经是只读，按已锁定处理（不让流程失败）
+                    if stat(Self.carrierBundlesDir, &st) == 0, (st.st_mode & 0o222) == 0 {
+                        log.append("[ipcc] chmod 返回错误但目录已是只读（\(pathDiag(Self.carrierBundlesDir))），按已锁定处理")
+                        return
+                    }
+                    throw CarrierError.io("chmod 0555: " + String(cString: strerror(secondErr)) + "（\(pathDiag(Self.carrierBundlesDir))）")
+                }
+            }
+            guard stat(Self.carrierBundlesDir, &st) == 0, (st.st_mode & 0o777) == 0o555 else {
+                throw CarrierError.io("权限回读校验失败（当前 \(pathDiag(Self.carrierBundlesDir))）")
             }
             log.append("[ipcc] Carrier Bundles 已锁定 0555（防系统重刷 IPCC，省电配置保住）")
         } else {
-            _ = chmod(Self.carrierBundlesDir, 0o755)
+            if chmod(Self.carrierBundlesDir, 0o755) != 0 {
+                let firstErr = errno
+                log.append("[ipcc] chmod 0755 失败（errno=\(firstErr)：\(String(cString: strerror(firstErr)))），清理标志并重新授权后重试；\(pathDiag(Self.carrierBundlesDir))")
+                clearImmutableIfNeeded(Self.carrierBundlesDir)
+                _ = try? Hotd0g.grant(Self.carrierBundlesDir)
+                if chmod(Self.carrierBundlesDir, 0o755) != 0 {
+                    throw CarrierError.io("chmod 0755: " + String(cString: strerror(errno)) + "（\(pathDiag(Self.carrierBundlesDir))）")
+                }
+            }
             _ = unlink(Self.ipccBundleLockFlag)
-            var st = stat()
-            guard lstat(Self.carrierBundlesDir, &st) == 0, (st.st_mode & 0o777) == 0o755 else {
-                throw CarrierError.io("权限回读校验失败（解锁后应为 0755）")
+            guard stat(Self.carrierBundlesDir, &st) == 0, (st.st_mode & 0o777) == 0o755 else {
+                throw CarrierError.io("权限回读校验失败（解锁后应为 0755，当前 \(pathDiag(Self.carrierBundlesDir))）")
             }
             log.append("[ipcc] Carrier Bundles 已解锁 0755")
         }
