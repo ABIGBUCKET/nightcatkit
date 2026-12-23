@@ -43,7 +43,7 @@ static const int NCEndpointTransportType   = 5;      // createEndpointWithTransp
 static const int NCEndpointProtocol        = 4;      // andProtocol（int！）
 static NSString * const NCEndpointPrefix   = @"com.nightcat.virtual.";
 // Reloc 发布后用于回环探测的 6 字节链路包（CoreAccessories 原样回显）。
-static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
+static const uint8_t NCEchoPacket[6] = {0xFF, 0x55, 0x02, 0x00, 0xEE, 0x10};  // 对齐 Reloc：FF 55 开头（iAP2 Link 重置探测包）；之前误写 55 FF 导致 CA 不回显
 
 #pragma mark - NCStreamSocket
 
@@ -193,7 +193,7 @@ static NSString *NCHexPrefix(NSData *d, NSUInteger n) {
 @property(nonatomic, copy) NSString * _Nullable connectionUUID;
 @property(nonatomic, copy) NSString * _Nullable endpointUUID;
 @property(nonatomic, strong) NCStreamSocket *socket;
-@property(nonatomic, copy) void (^ _Nullable dataOutHandler)(NSData * _Nullable, NSString * _Nullable);
+@property(nonatomic, copy) void (^ _Nullable dataOutHandler)(NSString * _Nullable connection, NSString * _Nullable endpoint, NSData * _Nullable data);
 @property(nonatomic, copy) NSString * _Nullable lastDiagnostic;
 @property(nonatomic, copy) NCVirtualEventHandler handler;
 @property(nonatomic, assign) void *client;          // ACCTransportClient 实例
@@ -335,16 +335,13 @@ static NSString *NCHexPrefix(NSData *d, NSUInteger n) {
     __weak typeof(self) wself = self;
     // ⚠️ 必须 self 强引用（copy 到堆）：否则是栈 block，setUpCoreAccessories 返回后栈帧销毁，
     // CA 后续回调 dataOutHandler 会拿到无效 block（这是回环 0B / no_detection 的关键嫌疑）。
-    self.dataOutHandler = ^(NSData *arg1, NSString *arg2) {
+    self.dataOutHandler = ^(NSString *connection, NSString *endpoint, NSData *data) {
         __strong typeof(wself) sself = wself;
-        NCLog([NSString stringWithFormat:@"[virtual] dataOutHandler 被调用 arg1=%@ arg2=%@",
-              NSStringFromClass([arg1 class]), NSStringFromClass([arg2 class])]);
+        NCLog([NSString stringWithFormat:@"[virtual] dataOutHandler 被调用 data=%@ (%luB)",
+              NSStringFromClass([data class]),
+              (unsigned long)([data isKindOfClass:[NSData class]] ? data.length : 0)]);
         if (!sself || sself->_closed) return;
-        NSData *data = arg1;
-        if (![data isKindOfClass:[NSData class]]) {
-            data = [arg2 isKindOfClass:[NSData class]] ? (NSData *)arg2 : nil;
-        }
-        if (data.length == 0) return;
+        if (![data isKindOfClass:[NSData class]] || data.length == 0) return;
         NCLog([NSString stringWithFormat:@"[virtual] CA→配件 %luB: %@",
               (unsigned long)data.length, NCHexPrefix(data, 16)]);
         const uint8_t *bytes = data.bytes;
