@@ -214,7 +214,7 @@ enum AdRules {
         "ad_image_cache_incentive": "广告图片缓存",
         "ad_cache_path": "广告缓存路径",
         "adcached": "广告缓存 (AdCached)",
-        "launchads": "开屏广告缓存 (LaunchAds)",
+        // "launchads": "开屏广告缓存 (LaunchAds)",  // ← 重复 key（与上面 159 行 "launchads" 冲突），Swift 字典字面量重复 key 会 fatalError 崩溃，已注释移除
         "emklaunchad": "开屏广告 (EMKLaunchAD)",
         "xcspalshadcache": "开屏广告缓存 (XCSpalshAdCache)",
     ]
@@ -477,18 +477,18 @@ enum AdRules {
     /// 要求含 "ad"/"ads" token + splash/launch/cache/sdk 类修饰 token，
     /// 避免仅含字母 "ad" 的名字（如 Downloads）误报。
     static func classifyDirectory(name: String) -> String? {
-        tr("cd1 \(String(name.prefix(50)))")
         let lower = name.lowercased()
-        tr("cd2")
         if neverTouchNames.contains(lower) { return nil }
-        tr("cd3")
         if let label = adDirectoryNames[lower] { return label }
-        tr("cd4")
         for p in adDirectoryPrefixes {
             if lower.hasPrefix(p.prefix) { return "\(p.label) (\(name))" }
         }
-        tr("cd5-skipboundary")
-        // 临时禁用 boundaryTokens 启发式（疑似在个别超长/含数字点的目录名上崩溃），先保不闪退。
+        let tokens = boundaryTokens(name)
+        guard tokens.contains("ad") || tokens.contains("ads") else { return nil }
+        let modifiers: Set<String> = ["sdk", "splash", "launch", "cache", "banner", "interstitial", "mob"]
+        if tokens.contains(where: { modifiers.contains($0) }) {
+            return "广告缓存目录 (\(name))"
+        }
         return nil
     }
 
