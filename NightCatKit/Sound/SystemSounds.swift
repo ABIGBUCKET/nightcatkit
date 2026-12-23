@@ -310,7 +310,7 @@ struct RingtonesView: View {
                     ForEach(model.items) { item in
                         HStack {
                             Image(systemName: "music.note")
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(NCTheme.accent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.name).lineLimit(1)
                                 Text("\(String(format: "%.1f", item.duration))s · \(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))")
@@ -324,10 +324,9 @@ struct RingtonesView: View {
                 }
             }
 
-            Section("须知") {
-                Text("铃声目录 /var/mobile/Media/Ringtones 在数据卷上，逃逸可写；/System 内置 UI 音效在密封系统卷上，不尝试替换（需要越狱）。")
-                    .font(.footnote).foregroundStyle(Color.secondary)
-            }
+            NCNoticeSection(title: "须知", items: [
+                "铃声目录 /var/mobile/Media/Ringtones 在数据卷上，逃逸可写；/System 内置 UI 音效在密封系统卷上，不尝试替换（需要越狱）。"
+            ])
         }
         .navigationTitle("系统铃声库")
         .navigationBarTitleDisplayMode(.inline)
@@ -453,16 +452,11 @@ struct CallToneView: View {
     var body: some View {
         List {
             Section("状态") {
-                HStack {
-                    Text("提示音目录"); Spacer()
-                    Text(model.reachable ? "可达 ✔" : "不可达")
-                        .foregroundStyle(model.reachable ? Color.secondary : Color.orange)
-                }
-                HStack { Text("AirBeep 文件"); Spacer(); Text("\(model.beepFiles.count) 个").foregroundStyle(.secondary) }
-                HStack {
-                    Text("已静音"); Spacer()
-                    Text("\(model.silencedCount) 个").foregroundStyle(model.silencedCount > 0 ? Color.green : Color.secondary)
-                }
+                NCStatusRow("提示音目录", model.reachable ? "可达 ✔" : "不可达",
+                            tone: model.reachable ? .ok : .bad)
+                NCStatusRow("AirBeep 文件", "\(model.beepFiles.count) 个", tone: .idle)
+                NCStatusRow("已静音", "\(model.silencedCount) 个",
+                            tone: model.silencedCount > 0 ? .ok : .idle)
                 ForEach(model.beepFiles, id: \.self) { n in
                     Text(n).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 }
@@ -475,6 +469,7 @@ struct CallToneView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(NCTheme.accent)
                 .disabled(model.busy || !model.reachable)
 
                 Button {

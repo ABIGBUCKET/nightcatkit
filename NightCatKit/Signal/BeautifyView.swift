@@ -138,20 +138,17 @@ struct BeautifyView: View {
                 }
             }
             .buttonStyle(.borderedProminent)
-            .tint(.accentColor)
+            .tint(NCTheme.accent)
             .disabled(busy || store.busy || !config.hasAnyArchiveOverride)
         }
     }
 
     private var noteSection: some View {
-        Section("须知") {
-            Text("写入会整份替换 StatusBarOverrides.archive（原档案自动备份，可在主页面「恢复原生」还原）。未开启的条目全部缺席透传实时数据。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("写入后点主页面「注销」生效。注意：恢复/删除档案后必须**重启**而不能注销——注销会让 SpringBoard 把 systemstatusd 缓存的旧覆盖写回磁盘（Facet 实测）。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("时间/运营商等文本最长 64 字符；信号条数主卡 0-5、Wi-Fi 0-3；电量 0-100。档案必须为二进制 plist，XML 会被 SpringBoard 把数字归零。")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
+        NCNoticeSection(title: "须知", items: [
+            "写入会整份替换 StatusBarOverrides.archive（原档案自动备份，可在主页面「恢复原生」还原）。未开启的条目全部缺席透传实时数据。",
+            "写入后点主页面「注销」生效。注意：恢复/删除档案后必须重启而不能注销——注销会让 SpringBoard 把 systemstatusd 缓存的旧覆盖写回磁盘（Facet 实测）。",
+            "时间/运营商等文本最长 64 字符；信号条数主卡 0-5、Wi-Fi 0-3；电量 0-100。档案必须为二进制 plist，XML 会被 SpringBoard 把数字归零。"
+        ])
     }
 
     private func apply() {

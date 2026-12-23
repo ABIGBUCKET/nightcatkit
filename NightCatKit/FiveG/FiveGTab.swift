@@ -31,6 +31,7 @@ struct FiveGTabView: View {
     var body: some View {
         NavigationStack {
             Form {
+                heroSection
                 statusSection
                 checkupSection
                 oneClickSection
@@ -38,7 +39,7 @@ struct FiveGTabView: View {
                 logSection
                 noteSection
             }
-            .navigationTitle("QPE 5G 工具")
+            .navigationTitle("5G")
             .refreshable { store.refresh(plmn: plmn) }
             .onAppear {
                 store.refresh(plmn: plmn)
@@ -52,16 +53,28 @@ struct FiveGTabView: View {
         }
     }
 
+    // MARK: - 顶部品牌卡
+
+    private var heroSection: some View {
+        Section {
+            NCHeroCard(icon: "antenna.radiowaves.left.and.right",
+                       title: "QPE 5G",
+                       subtitle: "独立 5G · 免漫游 · VoNR 一键写入",
+                       badge: store.status.escapeUsable ? "可用" : "不可用",
+                       tone: store.status.escapeUsable ? .ok : .bad)
+        }
+    }
+
     // MARK: - 状态卡（只留 3 行）
 
     private var statusSection: some View {
         Section {
-            LabeledRow("系统版本", store.status.osSupported ? "iOS 27+ ✔" : "不支持（需 iOS 27+）",
-                       ok: store.status.osSupported)
-            LabeledRow("沙盒逃逸", store.status.escapeUsable ? "可用 ✔" : "不可用",
-                       ok: store.status.escapeUsable)
-            LabeledRow("Overlay 目录", store.status.overlayReachable ? "可达 ✔" : "不可达",
-                       ok: store.status.overlayReachable)
+            NCStatusRow("系统版本", store.status.osSupported ? "iOS 27+ ✔" : "不支持（需 iOS 27+）",
+                        tone: store.status.osSupported ? .ok : .bad)
+            NCStatusRow("沙盒逃逸", store.status.escapeUsable ? "可用 ✔" : "不可用",
+                        tone: store.status.escapeUsable ? .ok : .bad)
+            NCStatusRow("Overlay 目录", store.status.overlayReachable ? "可达 ✔" : "不可达",
+                        tone: store.status.overlayReachable ? .ok : .bad)
         } header: {
             Text("状态")
         } footer: {
@@ -82,11 +95,19 @@ struct FiveGTabView: View {
         let anyVoNR = files.contains { $0.state.voNR }
         let scanned = !files.isEmpty
         return Section {
-            LabeledRow("独立 5G（SA）", !scanned ? "未检测" : (anyStandalone ? "已写入 ✔" : "未写入 ✘"), ok: anyStandalone)
-            LabeledRow("免漫游", !scanned ? "未检测" : (anyRoaming ? "已写入 ✔" : "未写入 ✘"), ok: anyRoaming)
-            LabeledRow("5G 高清通话（VoNR）", !scanned ? "未检测" : (anyVoNR ? "已写入 ✔" : "未写入 ✘"), ok: anyVoNR)
-            LabeledRow("Overlay 目录", store.status.overlayReachable ? "可达 ✔" : "不可达 ✘", ok: store.status.overlayReachable)
-            LabeledRow("已备份份数", "\(store.status.backupCount) 份", ok: store.status.backupCount > 0)
+            NCStatusRow("独立 5G（SA）",
+                        !scanned ? "未检测" : (anyStandalone ? "已写入 ✔" : "未写入"),
+                        tone: !scanned ? .idle : (anyStandalone ? .ok : .warn))
+            NCStatusRow("免漫游",
+                        !scanned ? "未检测" : (anyRoaming ? "已写入 ✔" : "未写入"),
+                        tone: !scanned ? .idle : (anyRoaming ? .ok : .warn))
+            NCStatusRow("5G 高清通话（VoNR）",
+                        !scanned ? "未检测" : (anyVoNR ? "已写入 ✔" : "未写入"),
+                        tone: !scanned ? .idle : (anyVoNR ? .ok : .warn))
+            NCStatusRow("Overlay 目录", store.status.overlayReachable ? "可达 ✔" : "不可达",
+                        tone: store.status.overlayReachable ? .ok : .bad)
+            NCStatusRow("已备份份数", "\(store.status.backupCount) 份",
+                        tone: store.status.backupCount > 0 ? .ok : .idle)
         } header: {
             Text("5G 体检（回读配置）")
         } footer: {
@@ -106,6 +127,7 @@ struct FiveGTabView: View {
                     .bold()
             }
             .buttonStyle(.borderedProminent)
+            .tint(NCTheme.accent)
             .controlSize(.large)
             .disabled(store.busy || !store.status.escapeUsable)
 
@@ -117,10 +139,10 @@ struct FiveGTabView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("运营商：\(plmnLabel)").font(.footnote)
-                Text("按钮会按顺序做完两件事（不用你选先后）：\n① 写 5G 配置：独立 5G 开 · 5G 高清通话 开 · 免漫游 开 · 状态栏 5G+ 关\n② 副卡省电：配置版本号追加英文 + 锁 Carrier Bundles（0555）")
+                Text("运营商：\(plmnLabel)").font(.footnote.weight(.medium))
+                Text("① 写入 5G 配置（独立 5G / VoNR / 免漫游）  ② 副卡省电（版本号 + 锁 Carrier Bundles）")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("步骤：① 点上面按钮 → ② 重启手机 → ③ 打开 设置 → 蜂窝网络 → 蜂窝数据选项，这里会出现「独立 5G」开关（这就是卡 5G 功能），打开即可。")
+                Text("写完后重启手机 → 设置 → 蜂窝网络 → 蜂窝数据选项 → 打开「独立 5G」。")
                     .font(.caption).foregroundStyle(.secondary)
                 Text(store.ipccPrefs.files.isEmpty
                      ? "省电检测：还没读到运营商配置（缺省自动跳过）"
@@ -129,8 +151,6 @@ struct FiveGTabView: View {
             }
         } header: {
             Text("一键优化")
-        } footer: {
-            Text("只点这一个按钮即可。若重启后主卡无服务：进下面「高级选项」把配置改「追加数字」或还原。手动选运营商 / 勾文件 / 调开关 / 还原备份也都在高级选项里。")
         }
     }
 
@@ -144,7 +164,7 @@ struct FiveGTabView: View {
                 Label("高级选项（手动设置 / 还原 / 权限锁）", systemImage: "gearshape")
             }
         } footer: {
-            Text("平时不用进。里面是手动选运营商、勾文件、4 个开关、恢复备份、锁定 Overlay 目录、逐份改写 IPCC。")
+            Text("平时不用进：手动选运营商、勾文件、调开关、恢复备份、锁 Overlay、逐份改写 IPCC 都在里面。")
         }
     }
 
@@ -155,12 +175,12 @@ struct FiveGTabView: View {
     }
 
     private var noteSection: some View {
-        Section("须知") {
-            Text("所有 5G 改动写入后都要**重启手机**才生效（CommCenter 只在开机时读取配置）。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("修改运营商配置有断网 / 无服务风险；写之前会自动备份，可进「高级选项」点「还原备份」恢复。风险自负。")
-                .font(.footnote).foregroundStyle(.red)
-        }
+        NCNoticeSection(title: "须知与风险", items: [
+            "所有 5G 改动写入后都要重启手机才生效（CommCenter 只在开机时读取配置）。",
+            "「一键开启」按顺序做完两件事：① 写 5G 配置（独立 5G 开 · VoNR 开 · 免漫游开 · 状态栏 5G+ 关）② 副卡省电（配置版本号追加英文 + 锁 Carrier Bundles 0555）。",
+            "若重启后主卡无服务：进「高级选项」把配置改「追加数字」或还原。",
+            "修改运营商配置有断网 / 无服务风险；写之前会自动备份，可进「高级选项」点「还原备份」恢复。风险自负。"
+        ])
     }
 
     // MARK: - 一键动作
@@ -353,6 +373,8 @@ struct FiveGAdvancedView: View {
             } label: {
                 Text("应用更改（写入所选文件）").frame(maxWidth: .infinity).bold()
             }
+            .buttonStyle(.borderedProminent)
+            .tint(NCTheme.accent)
             .disabled(store.busy || !store.status.escapeUsable)
 
             Button {
@@ -432,12 +454,10 @@ struct FiveGAdvancedView: View {
     // MARK: - 说明
 
     private var noteSection: some View {
-        Section("说明与风险") {
-            Text("主号与 QPE eSIM 分属不同 overlay；PLMN 填错只会改到另一张卡的配置，改错卡可用「还原备份」恢复。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("修改运营商配置有断网/无服务风险，动手前请确认可用「还原备份」或重新刷 IPCC 兜底；风险自负。")
-                .font(.footnote).foregroundColor(.red)
-        }
+        NCNoticeSection(title: "说明与风险", items: [
+            "主号与 QPE eSIM 分属不同 overlay；PLMN 填错只会改到另一张卡的配置，改错卡可用「还原备份」恢复。",
+            "修改运营商配置有断网/无服务风险，动手前请确认可用「还原备份」或重新刷 IPCC 兜底；风险自负。"
+        ])
     }
 
     // MARK: - helpers
@@ -465,13 +485,7 @@ private struct LabeledRow: View {
     }
 
     var body: some View {
-        HStack {
-            Text(label)
-            Spacer()
-            Text(value)
-                .foregroundColor(ok ? .secondary : .red)
-                .font(.footnote)
-        }
+        NCStatusRow(label, value, tone: ok ? .ok : .bad)
     }
 }
 

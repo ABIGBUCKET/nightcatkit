@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 //  LogSection.swift
-//  统一日志区：默认只显示最近 3 条（不占页面滚动空间），
+//  统一日志区：默认折叠，展开显示最近 3 条，
 //  「查看全部日志」进详情页看完整记录 + 复制按钮。
 
 import SwiftUI
@@ -9,17 +9,33 @@ import SwiftUI
 struct LogSection: View {
     @ObservedObject var log = LogStore.shared
     var header: String = "日志"
+    @State private var expanded = false
 
     var body: some View {
-        Section(header) {
+        Section {
             if log.lines.isEmpty {
                 Text("暂无记录").foregroundStyle(.secondary)
             } else {
-                ForEach(Array(log.lines.suffix(3).reversed()), id: \.self) { line in
-                    Text(line)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                DisclosureGroup(isExpanded: $expanded) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(log.lines.suffix(3).reversed()), id: \.self) { line in
+                            Text(line)
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(.top, 4)
+                } label: {
+                    HStack {
+                        Label(header, systemImage: "text.alignleft")
+                            .font(.subheadline.weight(.medium))
+                        Spacer()
+                        Text("\(log.lines.count) 条")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 NavigationLink("查看全部日志") {
                     FullLogView()

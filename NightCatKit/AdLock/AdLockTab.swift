@@ -10,84 +10,109 @@ struct AdLockTabView: View {
     @StateObject private var store = AdLockStore.shared
     @ObservedObject private var log = LogStore.shared
     @State private var customPathInput = ""
+    @State private var confirmLockAll = false
+    @State private var showAdvanced = false
 
     var body: some View {
         NavigationStack {
             List {
+                heroSection
                 statusSection
                 scanSection
                 if !store.hits.isEmpty { hitsSection }
                 if !store.hits.isEmpty { bulkSection }
-                customSection
-                diagSection
+                advancedSection
                 logSection
                 noteSection
             }
             .navigationTitle("去广告")
+            .alert("锁死全部命中项？", isPresented: $confirmLockAll) {
+                Button("全部锁死", role: .destructive) { store.lockAll() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("将跳过白名单与高风险目标；锁死后目标 App 冷启动不再加载开屏广告。")
+            }
         }
     }
 
-    private var customSection: some View {
+    private var heroSection: some View {
         Section {
-
-            TextField("/private/var/mobile/… 下的广告缓存绝对路径", text: $customPathInput)
-                .font(.footnote)
-                .autocorrectionDisabled()
-            Button {
-                store.addCustomPath(customPathInput)
-                customPathInput = ""
-            } label: {
-                Label("添加自定义路径", systemImage: "plus.circle.fill")
-            }
-            .disabled(customPathInput.trimmingCharacters(in: .whitespaces).isEmpty)
-            ForEach(store.customPaths, id: \.self) { path in
-                HStack {
-                    Text(path).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-                    Spacer()
-                    Button(role: .destructive) {
-                        store.removeCustomPath(path)
-                    } label: {
-                        Image(systemName: "trash")
-                    }.buttonStyle(.borderless)
-                }
-            }
-        } header: {
-            Text("自定义规则（选填）")
-        } footer: {
-            Text("规则表没覆盖的 App 自己加：填广告缓存目录/文件的完整路径（在文件管理器里长按可复制路径），扫描时会一并检查并支持锁死。")
+            NCHeroCard(icon: "shield.lefthalf.filled.slash",
+                       title: "去广告",
+                       subtitle: "清空并锁死开屏广告缓存，冷启动跳过开屏",
+                       badge: store.busy ? "扫描中" : (store.hits.isEmpty ? "未扫描" : "命中 \(store.hits.count)"),
+                       tone: store.busy ? .warn : (store.hits.isEmpty ? .idle : .ok))
         }
     }
 
-    private var diagSection: some View {
+    private var advancedSection: some View {
         Section {
-            Button {
-                store.diagnoseWatchApps()
-            } label: {
-                Label("诊断全部 App 的缓存目录", systemImage: "stethoscope")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .disabled(store.busy)
-            if !store.diagnoseText.isEmpty {
+            DisclosureGroup(isExpanded: $showAdvanced) {
+                TextField("/private/var/mobile/… 下的广告缓存绝对路径", text: $customPathInput)
+                    .font(.footnote)
+                    .autocorrectionDisabled()
+                    .padding(.vertical, 4)
                 Button {
-                    UIPasteboard.general.string = store.diagnoseText
+                    store.addCustomPath(customPathInput)
+                    customPathInput = ""
                 } label: {
-                    Label("复制诊断结果（\(store.diagnoseText.count) 字符）", systemImage: "doc.on.doc")
+                    Label("添加自定义路径", systemImage: "plus.circle.fill")
+                }
+                .buttonStyle(.bordered)
+                .disabled(customPathInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                ForEach(store.customPaths, id: \.self) { path in
+                    HStack {
+                        Text(path).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(role: .destructive) {
+                            store.removeCustomPath(path)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                Divider().padding(.vertical, 4)
+                Button {
+                    store.diagnoseWatchApps()
+                } label: {
+                    Label("诊断全部 App 的缓存目录", systemImage: "stethoscope")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .buttonStyle(.bordered)
+                .disabled(store.busy)
+                if !store.diagnoseText.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = store.diagnoseText
+                    } label: {
+                        Label("复制诊断结果（\(store.diagnoseText.count) 字符）", systemImage: "doc.on.doc")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Text("自定义规则：填广告缓存目录/文件的完整路径，扫描时一并检查并支持锁死。诊断只读：只列出各 App 容器里的目录/文件名，复制后发给夜猫补规则。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+            } label: {
+                Label("自定义规则与诊断", systemImage: "wrench.and.screwdriver")
+                    .font(.subheadline.weight(.medium))
             }
-        } header: {
-            Text("诊断（只读，枚举全部 App 补广告规则）")
         } footer: {
-            Text("只列出各 App 容器里的目录/文件名（不清空、不改权限）。复制后发给夜猫，用来定位还没被规则覆盖的开屏广告缓存。")
+            Text("平时不用展开：规则表没覆盖的 App 再加自定义路径。")
         }
     }
 
     private var statusSection: some View {
         Section("状态") {
-            row("沙盒逃逸", store.escapeUsable ? "可用 ✔" : "待扫描验证", ok: store.escapeUsable)
-            row("已扫描容器", store.scannedContainers == 0 ? "—" : "\(store.scannedContainers) 个", ok: true)
-            row("命中项", store.hits.isEmpty ? "—" : "\(store.hits.count) 项", ok: true)
-            row("已锁死记录", store.lockedCount == 0 ? "无" : "\(store.lockedCount) 项", ok: store.lockedCount == 0)
+            NCStatusRow("沙盒逃逸", store.escapeUsable ? "可用 ✔" : "待扫描验证",
+                        tone: store.escapeUsable ? .ok : .idle)
+            NCStatusRow("已扫描容器", store.scannedContainers == 0 ? "—" : "\(store.scannedContainers) 个",
+                        tone: .idle)
+            NCStatusRow("命中项", store.hits.isEmpty ? "—" : "\(store.hits.count) 项",
+                        tone: store.hits.isEmpty ? .idle : .ok)
+            NCStatusRow("已锁死记录", store.lockedCount == 0 ? "无" : "\(store.lockedCount) 项",
+                        tone: store.lockedCount == 0 ? .idle : .ok)
             Toggle(isOn: $store.lockRiskyTargets) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("允许锁死高风险目标").font(.footnote)
@@ -107,10 +132,11 @@ struct AdLockTabView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .tint(NCTheme.accent)
             .disabled(store.busy)
 
             Button {
-                store.lockAll()
+                confirmLockAll = true
             } label: {
                 Label("全部锁死（跳过白名单/风险）", systemImage: "lock.fill")
                     .frame(maxWidth: .infinity)
@@ -236,24 +262,12 @@ struct AdLockTabView: View {
     }
 
     private var noteSection: some View {
-        Section("须知") {
-            Text("锁死原理：清空开屏广告缓存目录并设为只读（目录 0555 / 配置文件 0444），同时写入防重建哨兵文件。广告 SDK 冷启动无缓存可用且无法重新写入，开屏广告即被跳过。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("只能拦截写入本地缓存的开屏广告；服务端实时下发或内存直载的开屏无效，可配合代理工具的去广告规则一并拦截。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("少数 App 锁死开屏目录会触发启动闪退，这类目标默认只清空不锁（可单独恢复或开启高风险开关）。锁死后目标 App 更新或重装会重建缓存，重扫再锁即可。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("机制源自 Erosion（GPL-3.0）的开屏广告缓存锁死模块；本项目同样以 GPL-3.0 发布。")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-    }
-
-    private func row(_ title: String, _ value: String, ok: Bool) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(value).foregroundStyle(ok ? Color.secondary : Color.orange).font(.footnote)
-        }
+        NCNoticeSection(title: "须知与风险", items: [
+            "锁死原理：清空开屏广告缓存目录并设为只读（目录 0555 / 配置文件 0444），同时写入防重建哨兵文件。广告 SDK 冷启动无缓存可用且无法重新写入，开屏广告即被跳过。",
+            "只能拦截写入本地缓存的开屏广告；服务端实时下发或内存直载的开屏无效，可配合代理工具的去广告规则一并拦截。",
+            "少数 App 锁死开屏目录会触发启动闪退，这类目标默认只清空不锁（可单独恢复或开启高风险开关）。锁死后目标 App 更新或重装会重建缓存，重扫再锁即可。",
+            "机制源自 Erosion（GPL-3.0）的开屏广告缓存锁死模块；本项目同样以 GPL-3.0 发布。"
+        ])
     }
 
     private func byteText(_ bytes: Int64) -> String {

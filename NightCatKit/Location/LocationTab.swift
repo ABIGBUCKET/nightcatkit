@@ -17,10 +17,12 @@ struct LocationTabView: View {
     @State private var showRoutePlanner = false
     @State private var showFavoriteNameAlert = false
     @State private var favoriteName = ""
+    @State private var showAdvanced = false
 
     var body: some View {
         NavigationStack {
             Form {
+                heroSection
                 statusSection
                 modeSection
                 parameterSection
@@ -33,7 +35,7 @@ struct LocationTabView: View {
                 logSection
                 noteSection
             }
-            .navigationTitle("虚拟定位")
+            .navigationTitle("定位")
             .alert("收藏当前坐标", isPresented: $showFavoriteNameAlert) {
                 TextField("名称（可留空自动取坐标）", text: $favoriteName)
                 Button("收藏") {
@@ -68,14 +70,35 @@ struct LocationTabView: View {
         }
     }
 
+    private var heroSection: some View {
+        Section {
+            NCHeroCard(icon: "location.fill",
+                       title: "虚拟定位",
+                       subtitle: "iAP2 硬件定位注入 · 定点 / 摇杆 / 航线",
+                       badge: phaseBadge.text,
+                       tone: phaseBadge.tone)
+        }
+    }
+
+    private var phaseBadge: (text: String, tone: NCStatusTone) {
+        switch store.phase {
+        case .idle: return ("未注入", .idle)
+        case .linking: return ("连接中", .warn)
+        case .ready: return ("就绪", .ok)
+        case .injecting: return ("注入中", .ok)
+        case .failed: return ("失败", .bad)
+        }
+    }
+
     private var statusSection: some View {
         Section("状态") {
-            row("注入状态", phaseText, ok: phaseOK)
-            row("iAP2 链路", store.linkStatus, ok: store.phase == .ready || store.phase == .injecting)
+            NCStatusRow("注入状态", phaseText, tone: phaseTone)
+            NCStatusRow("iAP2 链路", store.linkStatus,
+                        tone: store.phase == .ready || store.phase == .injecting ? .ok : .idle)
             if store.phase == .injecting {
-                row("已注入帧", "\(store.injectedFrames)", ok: true)
+                NCStatusRow("已注入帧", "\(store.injectedFrames)", tone: .idle)
                 if let last = store.lastInjected {
-                    row("最近一帧", Self.timeText(last), ok: true)
+                    NCStatusRow("最近一帧", Self.timeText(last), tone: .idle)
                 }
             }
             if store.mode == .route, store.routeTotalMeters > 0 {
@@ -226,14 +249,22 @@ struct LocationTabView: View {
     }
 
     private var settingsSection: some View {
-        Section("设置") {
-            HStack {
-                Text("NMEA 间隔")
-                Slider(value: $store.nmeaIntervalMs, in: 200...5000, step: 100)
-                Text("\(Int(store.nmeaIntervalMs))ms").monospacedDigit()
+        Section {
+            DisclosureGroup(isExpanded: $showAdvanced) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("NMEA 间隔")
+                        Slider(value: $store.nmeaIntervalMs, in: 200...5000, step: 100)
+                        Text("\(Int(store.nmeaIntervalMs))ms").monospacedDigit()
+                    }
+                    Toggle("微抖动（模拟 GPS 噪声）", isOn: $store.microJitter)
+                    Toggle("抗回弹（持续补帧）", isOn: $store.antiSnapback)
+                }
+                .padding(.vertical, 4)
+            } label: {
+                Label("高级设置", systemImage: "slider.horizontal.3")
+                    .font(.subheadline.weight(.medium))
             }
-            Toggle("微抖动（模拟 GPS 噪声）", isOn: $store.microJitter)
-            Toggle("抗回弹（持续补帧）", isOn: $store.antiSnapback)
         }
     }
 
@@ -247,7 +278,7 @@ struct LocationTabView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.red)
+                .tint(NCTheme.accent)
             } else {
                 Button {
                     store.stop()
@@ -256,6 +287,7 @@ struct LocationTabView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.red)
             }
         }
     }
@@ -265,16 +297,12 @@ struct LocationTabView: View {
     }
 
     private var noteSection: some View {
-        Section("须知") {
-            Text("机制逆向自 Reloc（dev.reloc.ios）：通过私有框架 CoreAccessories 发布 socketpair 虚拟配件端点，跑完整 iAP2 链路 + MFi 证书认证，把注入坐标当作「硬件 GPS 配件」喂给 locationd，全系统应用可见。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("链路协议常量集中在 IAP2Const；如真机握手/认证在某固件上失败，按日志调整消息/参数 ID 即可。传输、链路、认证三段状态灯可逐步定位。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("注入期间 App 需保持活跃：后台定位 + 静音音频双保活；锁屏长时间注入请留意耗电。停止注入会自动请求一次真实定位刷新系统缓存。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("虚拟定位可能违反部分应用的服务条款（打卡/游戏类），请自行评估风险；本项目 GPL-3.0 发布。")
-                .font(.footnote).foregroundStyle(.orange)
-        }
+        NCNoticeSection(title: "须知与风险", items: [
+            "机制逆向自 Reloc（dev.reloc.ios）：通过私有框架 CoreAccessories 发布 socketpair 虚拟配件端点，跑完整 iAP2 链路 + MFi 证书认证，把注入坐标当作「硬件 GPS 配件」喂给 locationd，全系统应用可见。",
+            "链路协议常量集中在 IAP2Const；如真机握手/认证在某固件上失败，按日志调整消息/参数 ID 即可。传输、链路、认证三段状态灯可逐步定位。",
+            "注入期间 App 需保持活跃：后台定位 + 静音音频双保活；锁屏长时间注入请留意耗电。停止注入会自动请求一次真实定位刷新系统缓存。",
+            "虚拟定位可能违反部分应用的服务条款（打卡/游戏类），请自行评估风险；本项目 GPL-3.0 发布。"
+        ])
     }
 
     private var isBusy: Bool {
@@ -291,10 +319,12 @@ struct LocationTabView: View {
         }
     }
 
-    private var phaseOK: Bool {
+    private var phaseTone: NCStatusTone {
         switch store.phase {
-        case .injecting, .ready: return true
-        default: return false
+        case .injecting, .ready: return .ok
+        case .linking: return .warn
+        case .failed: return .bad
+        default: return .idle
         }
     }
 
@@ -302,14 +332,6 @@ struct LocationTabView: View {
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss"
         return f.string(from: date)
-    }
-
-    private func row(_ title: String, _ value: String, ok: Bool) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(value).foregroundStyle(ok ? Color.secondary : Color.orange).font(.footnote)
-        }
     }
 }
 

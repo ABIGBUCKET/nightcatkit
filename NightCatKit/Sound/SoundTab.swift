@@ -12,6 +12,7 @@ struct SoundTabView: View {
     var body: some View {
         NavigationStack {
             List {
+                heroSection
                 statusSection
                 targetSection
                 actionSection
@@ -31,6 +32,16 @@ struct SoundTabView: View {
             } message: {
                 Text("当前系统版本在 iOS 27.3 及以上，worse_query 逃逸通道可能已被 Apple 封堵，解析大概率失败。继续尝试不会改动任何文件。")
             }
+        }
+    }
+
+    private var heroSection: some View {
+        Section {
+            NCHeroCard(icon: "bell.badge.fill",
+                       title: "提示音",
+                       subtitle: "目标 App：\(selectedApp.name) · 写入即生效",
+                       badge: isReady ? "已就绪" : "待解析",
+                       tone: isReady ? .ok : .idle)
         }
     }
 
@@ -82,40 +93,42 @@ struct SoundTabView: View {
     }
 
     private var actionSection: some View {
-        Section {
-            NavigationLink {
-                SoundFilesView(app: selectedApp)
-            } label: {
-                Label("声音文件（Library/Sounds）", systemImage: "speaker.wave.2.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .disabled(!isReady)
+        Group {
+            Section {
+                NavigationLink {
+                    SoundFilesView(app: selectedApp)
+                } label: {
+                    Label("声音文件（Library/Sounds）", systemImage: "speaker.wave.2.fill")
+                }
+                .disabled(!isReady)
 
-            NavigationLink {
-                NamedOverrideView(app: selectedApp)
-            } label: {
-                Label("同名覆盖（换内置提示音）", systemImage: "bell.badge.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .disabled(!isReady)
-
-            NavigationLink {
-                RingtonesView()
-            } label: {
-                Label("系统铃声库（全系统铃声）", systemImage: "music.note.list")
-                    .frame(maxWidth: .infinity)
+                NavigationLink {
+                    NamedOverrideView(app: selectedApp)
+                } label: {
+                    Label("同名覆盖（换内置提示音）", systemImage: "bell.badge.fill")
+                }
+                .disabled(!isReady)
+            } header: {
+                Text("App 提示音")
+            } footer: {
+                Text("写入目标 App 数据容器 Library/Sounds，写完立即生效，无需注销。")
             }
 
-            NavigationLink {
-                CallToneView()
-            } label: {
-                Label("通话录音提示音（关闭录音提示音）", systemImage: "waveform.badge.minus")
-                    .frame(maxWidth: .infinity)
+            Section {
+                NavigationLink {
+                    RingtonesView()
+                } label: {
+                    Label("系统铃声库（全系统铃声）", systemImage: "music.note.list")
+                }
+
+                NavigationLink {
+                    CallToneView()
+                } label: {
+                    Label("通话录音提示音（关闭录音提示音）", systemImage: "waveform.badge.minus")
+                }
+            } header: {
+                Text("系统提示音")
             }
-        } header: {
-            Text("操作")
-        } footer: {
-            Text("App 提示音：写目标 App 数据容器 Library/Sounds，写完立即生效，无需注销。系统铃声：写入用户铃声库，设置→声音里全系统可选。")
         }
     }
 
@@ -124,16 +137,12 @@ struct SoundTabView: View {
     }
 
     private var riskSection: some View {
-        Section("须知") {
-            Text("替换原理：在目标 App 沙盒数据容器的 Library/Sounds 写入音频文件（替换现有同名文件或新增同名覆盖），不改动安装包，不修改密封系统卷上的文件。原文件自动备份为同名 .bak，可一键还原。")
-                .font(.footnote).foregroundStyle(Color.secondary)
-            Text("App 更新后可能重置提示音文件；重新写入或还原即可。备份文件随 App 容器存在，卸载会一并丢失。")
-                .font(.footnote).foregroundStyle(Color.secondary)
-            Text("逃逸通道实测支持 iOS 27.0 – 27.3 beta 1；Apple 已在 27.3 beta 2 (24C5049d+) 封堵，请勿升级。")
-                .font(.footnote).foregroundStyle(Color.secondary)
-            Text("基于 Facet、Erosion、GestaltX（均 GPL-3.0）二次开发，本项目同样以 GPL-3.0 发布。修改前请先备份整机。")
-                .font(.footnote).foregroundStyle(Color.secondary)
-        }
+        NCNoticeSection(title: "须知与风险", items: [
+            "替换原理：在目标 App 沙盒数据容器的 Library/Sounds 写入音频文件（替换现有同名文件或新增同名覆盖），不改动安装包，不修改密封系统卷上的文件。原文件自动备份为同名 .bak，可一键还原。",
+            "系统铃声：写入用户铃声库，设置→声音里全系统可选。App 更新后可能重置提示音文件；重新写入或还原即可。",
+            "逃逸通道实测支持 iOS 27.0 – 27.3 beta 1；Apple 已在 27.3 beta 2 (24C5049d+) 封堵，请勿升级。",
+            "基于 Facet、Erosion、GestaltX（均 GPL-3.0）二次开发，本项目同样以 GPL-3.0 发布。修改前请先备份整机。"
+        ])
     }
 
     private var isReady: Bool {
@@ -142,10 +151,6 @@ struct SoundTabView: View {
     }
 
     private func statusRow(_ title: String, _ value: String, ok: Bool) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(value).foregroundStyle(ok ? Color.secondary : Color.orange)
-        }
+        NCStatusRow(title, value, tone: ok ? .ok : .warn)
     }
 }

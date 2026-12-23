@@ -7,6 +7,7 @@ struct SignalTabView: View {
     @StateObject private var store = SecondStore.shared
     @StateObject private var log = LogStore.shared
     @State private var showRespring = false
+    @State private var confirmRestore = false
     @State private var alert: AlertMessage?
     @State private var hideName = ""
     @State private var detectedName = ""
@@ -20,6 +21,7 @@ struct SignalTabView: View {
     var body: some View {
         NavigationStack {
             List {
+                heroSection
                 statusSection
                 beautifySection
                 hideSection
@@ -38,15 +40,31 @@ struct SignalTabView: View {
             } message: {
                 Text(alert?.text ?? "")
             }
+            .confirmationDialog("恢复原生状态栏？", isPresented: $confirmRestore, titleVisibility: .visible) {
+                Button("恢复原生（删除覆盖档案）", role: .destructive) { doRestore() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("将删除状态栏覆盖档案（含隐藏副卡与美化），并解除只读。需要重启手机后生效。")
+            }
+        }
+    }
+
+    private var heroSection: some View {
+        Section {
+            NCHeroCard(icon: "rectangle.topthird.inset.filled",
+                       title: "状态栏",
+                       subtitle: "隐藏副卡 · 自定义运营商 / 信号 / 时间 / 电量",
+                       badge: store.status.archiveExists ? "已写入覆盖" : "原生",
+                       tone: store.status.archiveExists ? .ok : .idle)
         }
     }
 
     private var statusSection: some View {
         Section("状态") {
-            statusRow("系统版本", store.status.osSupported ? "iOS 27+ ✓" : "iOS 27+ 才支持（当前不支持）",
-                      ok: store.status.osSupported)
-            statusRow("沙盒逃逸", store.status.escapeUsable ? "可用" : "未验证",
-                      ok: store.status.escapeUsable)
+            NCStatusRow("系统版本", store.status.osSupported ? "iOS 27+ ✔" : "iOS 27+ 才支持",
+                        tone: store.status.osSupported ? .ok : .bad)
+            NCStatusRow("沙盒逃逸", store.status.escapeUsable ? "可用" : "未验证",
+                        tone: store.status.escapeUsable ? .ok : .warn)
             if store.status.archiveExists {
                 let s = store.status.secondary
                 // 组合判定：byte 一致 → 语义（enabled+无名）→ 本 App 的"带名称隐藏"
@@ -61,13 +79,14 @@ struct SignalTabView: View {
                     if s.entryPresent { return "有覆盖（他工具）" }
                     return "有档案（无副卡条目）"
                 }()
-                statusRow("副卡状态", text, ok: ours)
+                NCStatusRow("副卡状态", text, tone: ours ? .ok : (s.entryPresent ? .warn : .idle))
             } else {
-                statusRow("副卡状态", "未隐藏（实时）", ok: true)
+                NCStatusRow("副卡状态", "未隐藏（实时）", tone: .idle)
             }
-            statusRow("原始备份", store.status.hasBackup ? "有（\(dateText(store.status.backupDate))）" : "无", ok: true)
+            NCStatusRow("原始备份", store.status.hasBackup ? "有（\(dateText(store.status.backupDate))）" : "无",
+                        tone: store.status.hasBackup ? .ok : .idle)
             if store.status.appliedDate != nil {
-                statusRow("上次操作", "\(dateText(store.status.appliedDate))", ok: true)
+                NCStatusRow("上次操作", "\(dateText(store.status.appliedDate))", tone: .idle)
             }
         }
     }
@@ -107,11 +126,11 @@ struct SignalTabView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .tint(.red)
+            .tint(NCTheme.accent)
             .disabled(store.busy || !store.status.osSupported)
 
             Button {
-                doRestore()
+                confirmRestore = true
             } label: {
                 Label("恢复原生", systemImage: "arrow.uturn.backward.circle.fill")
                     .frame(maxWidth: .infinity)
@@ -164,22 +183,11 @@ struct SignalTabView: View {
     }
 
     private var riskSection: some View {
-        Section("须知") {
-            Text("写入会整份替换现有状态栏覆盖档案（原档案自动备份）。「恢复原生」= 删除覆盖档案、回到系统实时状态（副卡空心信号）；若在用 Facet / Nugget 做过其他状态栏美化，删除后也会一并失效。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("副卡被隐藏后，控制中心与通话界面里的副卡状态也会一并弱化；社区实测隐藏后副卡电话可能无法接听。仍在使用副卡接来电的场景请先评估。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("基于 Facet、Erosion、GestaltX（均 GPL-3.0）二次开发，本项目同样以 GPL-3.0 发布。修改前请先备份整机。")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-    }
-
-    private func statusRow(_ title: String, _ value: String, ok: Bool) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(value).foregroundStyle(ok ? Color.secondary : Color.orange)
-        }
+        NCNoticeSection(title: "须知与风险", items: [
+            "写入会整份替换现有状态栏覆盖档案（原档案自动备份）。「恢复原生」= 删除覆盖档案、回到系统实时状态（副卡空心信号）；若在用 Facet / Nugget 做过其他状态栏美化，删除后也会一并失效。",
+            "副卡被隐藏后，控制中心与通话界面里的副卡状态也会一并弱化；社区实测隐藏后副卡电话可能无法接听。仍在使用副卡接来电的场景请先评估。",
+            "基于 Facet、Erosion、GestaltX（均 GPL-3.0）二次开发，本项目同样以 GPL-3.0 发布。修改前请先备份整机。"
+        ])
     }
 
     private func dateText(_ date: Date?) -> String {
