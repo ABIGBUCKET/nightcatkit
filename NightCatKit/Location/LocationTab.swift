@@ -1286,6 +1286,21 @@ final class PiPRefreshGuide: NSObject, ObservableObject {
 }
 
 extension PiPRefreshGuide: AVPictureInPictureSampleBufferPlaybackDelegate {
+    func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
+        // 常驻流式内容：播放范围取「无限」
+        CMTimeRange(start: CMTime.zero, duration: CMTime.positiveInfinity)
+    }
+
+    func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool {
+        false
+    }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
+                                    skipByInterval skipInterval: CMTime,
+                                    completion completionHandler: @escaping () -> Void) {
+        completionHandler()
+    }
+
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     setPlaying playing: Bool) {
         // 供帧模式：无需 seek/pause 控制，保持默认即可
