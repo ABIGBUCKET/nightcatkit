@@ -391,7 +391,8 @@ final class AdLockStore: ObservableObject {
             Self.trace("GWi d\(depth) \(String(name.prefix(60)))")
             if (st.st_mode & S_IFMT) == S_IFDIR {
                 body(full, name, true)
-                if depth < maxDepth { genericWalk(full, depth: depth + 1, maxDepth: maxDepth, body) }
+                // 参考 LockIPCC：不递归进入子目录，只做浅层(顶层)分类。
+                // 深递归遍历 App 内置/离线包等巨/深目录会崩（实测 com.infzm 的 built-in-release 目录）。
             } else {
                 body(full, name, false)
             }
@@ -504,12 +505,15 @@ final class AdLockStore: ObservableObject {
         for root in walkRoots {
             Self.genericWalk(root, depth: 1, maxDepth: maxDepth) { full, name, isDir in
                 let rel = full.hasPrefix(path + "/") ? String(full.dropFirst(path.count + 1)) : name
+                Self.trace("SC rel \(String(rel.prefix(80))) dir=\(isDir)")
                 if isDir {
                     if let label = AdRules.classifyDirectory(name: name) {
+                        Self.trace("SC dirhit \(String(name.prefix(40)))")
                         addHit(AdRule(id: "gen-\(id)|\(rel)", label: label,
                                       relativePath: rel, kind: .directory, risky: false))
                     }
                 } else if let label = AdRules.classifyConfigFile(name: name) {
+                    Self.trace("SC filehit \(String(name.prefix(40)))")
                     let ext = (name as NSString).pathExtension.lowercased()
                     addHit(AdRule(id: "gen-\(id)|\(rel)", label: label,
                                   relativePath: rel,
