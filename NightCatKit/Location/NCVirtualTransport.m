@@ -171,6 +171,21 @@ static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
 
 #pragma mark - NCVirtualTransport
 
+// 写入 Swift 侧 LogStore（注入页「查看全部日志」可读）。
+static void NCLog(NSString *msg) {
+    Class cls = NSClassFromString(@"NightCatKit.LogStore");
+    if (!cls) return;
+    id store = ((id(*)(id, SEL))objc_msgSend)(cls, NSSelectorFromString(@"shared"));
+    if (store) ((void(*)(id, SEL, NSString *))objc_msgSend)(store, NSSelectorFromString(@"append:"), msg);
+}
+
+static NSString *NCHexPrefix(NSData *d, NSUInteger n) {
+    NSMutableString *s = [NSMutableString string];
+    const uint8_t *b = d.bytes;
+    for (NSUInteger i = 0; i < n && i < d.length; i++) [s appendFormat:@"%02X", b[i]];
+    return s;
+}
+
 @interface NCVirtualTransport ()
 @property(nonatomic, copy) NSString * _Nullable connectionUUID;
 @property(nonatomic, copy) NSString * _Nullable endpointUUID;
@@ -280,9 +295,11 @@ static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
                                   expectRet:@"B" expectArgs:@[@"@"]];
     if (bad) {
         _lastDiagnostic = bad;
+        NCLog([NSString stringWithFormat:@"[virtual] ABI 校验失败：%@", bad]);
         return [NSError errorWithDomain:NCVirtualErrorDomain code:11
                                userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"error.virtual.incompatible_abi(%@)", bad]}];
     }
+    NCLog(@"[virtual] ABI 校验通过（6 个选择子签名匹配）");
 
     // socketpair：ours = 配件侧（IAP2Link 用），theirs = 读循环桥接 processIncomingData
     int fds[2];
@@ -309,22 +326,27 @@ static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
 
     // dataOutHandler：CoreAccessories → 配件方向的数据写入 theirs fd，
     // 数据落到 ours 由 IAP2Link 的读循环消费（与 Reloc 的 receiveData: 一致）。
+    // ⚠️ 直接在回调线程写（不能派发到 _deviceQueue——那是读循环的常驻队列，会死锁）。
+    // 参数顺序防御：不同固件可能以 (NSData*, NSString*) 或 (NSString*, NSData*) 调用。
     __weak typeof(self) wself = self;
-    void (^dataOutHandler)(NSData *, NSString *) = ^(NSData *data, NSString *endpointUUIDIn) {
+    void (^dataOutHandler)(NSData *, NSString *) = ^(NSData *arg1, NSString *arg2) {
         __strong typeof(wself) sself = wself;
+        NSData *data = arg1;
+        if (![data isKindOfClass:[NSData class]]) {
+            data = [arg2 isKindOfClass:[NSData class]] ? (NSData *)arg2 : nil;
+        }
         if (!sself || sself->_closed || data.length == 0) return;
-        dispatch_async(sself->_deviceQueue, ^{
-            __strong typeof(wself) s2 = wself;
-            if (!s2 || s2->_closed || s2->_deviceFD < 0) return;
-            const uint8_t *bytes = data.bytes;
-            NSUInteger remaining = data.length;
-            while (remaining > 0) {
-                ssize_t n = write(s2->_deviceFD, bytes, remaining);
-                if (n < 0 && errno == EINTR) continue;
-                if (n <= 0) break;
-                bytes += n; remaining -= (NSUInteger)n;
-            }
-        });
+        NCLog([NSString stringWithFormat:@"[virtual] CA→配件 %luB: %@",
+              (unsigned long)data.length, NCHexPrefix(data, 16)]);
+        const uint8_t *bytes = data.bytes;
+        NSUInteger remaining = data.length;
+        int fd = sself->_deviceFD;
+        while (remaining > 0) {
+            ssize_t n = write(fd, bytes, remaining);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) { NCLog(@"[virtual] CA→配件 write 失败"); break; }
+            bytes += n; remaining -= (NSUInteger)n;
+        }
     };
 
     SEL createConn = NSSelectorFromString(@"createConnectionWithType:andIdentifier:");
@@ -336,10 +358,12 @@ static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
     if (!connection) {
         close(theirs); close(ours);
         _deviceFD = -1; _probeFD = -1;
+        NCLog(@"[virtual] createConnection 失败");
         return [NSError errorWithDomain:NCVirtualErrorDomain code:6
                                userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.create_conn(nil)"}];
     }
     _connection = connection;
+    NCLog(@"[virtual] createConnection 成功（type=0）");
 
     id endpoint = ((id(*)(id, SEL, int, int, NSString *, id, id, BOOL))objc_msgSend)
         (client, createEndpoint,
@@ -352,17 +376,21 @@ static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
     if (!endpoint) {
         close(theirs); close(ours);
         _deviceFD = -1; _probeFD = -1;
+        NCLog(@"[virtual] createEndpoint 失败");
         return [NSError errorWithDomain:NCVirtualErrorDomain code:8
                                userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.create_endpoint(nil)"}];
     }
     _endpoint = endpoint;
+    NCLog(@"[virtual] createEndpoint 成功（transport=5 protocol=4）");
     _connectionUUID = identifier;
     _endpointUUID = identifier;
 
     // publishConnectionWithUUID:(id)connection
     SEL publish = NSSelectorFromString(@"publishConnectionWithUUID:");
-    if (![client respondsToSelector:publish] ||
-        !((BOOL(*)(id, SEL, id))objc_msgSend)(client, publish, connection)) {
+    BOOL published = [client respondsToSelector:publish] &&
+        ((BOOL(*)(id, SEL, id))objc_msgSend)(client, publish, connection);
+    NCLog(published ? @"[virtual] publishConnection 成功" : @"[virtual] publishConnection 返回 NO");
+    if (!published) {
         _lastDiagnostic = @"publish_connection_rejected";
     }
 
@@ -412,9 +440,13 @@ static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
             id endpoint = sself->_endpoint;
             SEL inject = NSSelectorFromString(@"processIncomingData:forEndpointWithUUID:");
             if (client && endpoint && [client respondsToSelector:inject]) {
-                ((BOOL(*)(id, SEL, NSData *, id))objc_msgSend)(client, inject, data, endpoint);
+                BOOL ok = ((BOOL(*)(id, SEL, NSData *, id))objc_msgSend)(client, inject, data, endpoint);
+                if (!ok) sself->_lastDiagnostic = @"virtual_accessory_input_rejected";
+                NCLog([NSString stringWithFormat:@"[virtual] 配件→CA %luB inject=%@: %@",
+                      (unsigned long)n, ok ? @"YES" : @"NO", NCHexPrefix(data, 16)]);
             } else {
                 sself->_lastDiagnostic = @"virtual_accessory_input_rejected";
+                NCLog(@"[virtual] processIncomingData 选择子不可用");
             }
         }
     });
@@ -429,6 +461,7 @@ static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
     }
     NSData *packet = [NSData dataWithBytes:NCEchoPacket length:6];
     BOOL ok = NO;
+    NCLog(@"[virtual] 回环探测开始（6B 经 CA 原样返回，1.5s×3）");
     for (int attempt = 0; attempt < 3 && !ok; attempt++) {
         // 写 6 字节
         ssize_t sent = 0;
@@ -438,7 +471,10 @@ static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
             if (n <= 0) break;
             sent += n;
         }
-        if (sent != (ssize_t)packet.length) break;
+        if (sent != (ssize_t)packet.length) {
+            NCLog([NSString stringWithFormat:@"[virtual] 探测#%d 写失败 sent=%zd errno=%s", attempt + 1, sent, strerror(errno)]);
+            break;
+        }
         // 读：期待原样 6 字节回环
         uint8_t echo[6];
         NSUInteger got = 0;
@@ -452,18 +488,23 @@ static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
             if (n <= 0) { timed = YES; break; }
             got += (NSUInteger)n;
         }
+        NSData *echoData = [NSData dataWithBytes:echo length:got];
+        NCLog([NSString stringWithFormat:@"[virtual] 探测#%d 回读 %luB%@: %@",
+              attempt + 1, (unsigned long)got, timed ? @"（超时）" : @"",
+              got ? NCHexPrefix(echoData, 12) : @"-"]);
         if (got == 6 && memcmp(echo, NCEchoPacket, 6) == 0) {
             ok = YES;
         } else if (got > 0) {
             // 非 echo 数据（CA 提前推来的 iAP2 帧）：作为正常 Incoming 交付
-            NSData *early = [NSData dataWithBytes:echo length:got];
-            [self emit:NCVirtualEventIncoming detail:_endpointUUID data:early];
+            [self emit:NCVirtualEventIncoming detail:_endpointUUID data:echoData];
         }
     }
     if (!ok) {
+        NCLog(@"[virtual] 回环探测失败（CA 未回环）");
         return [NSError errorWithDomain:NCVirtualErrorDomain code:13
                                userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.no_detection"}];
     }
+    NCLog(@"[virtual] 回环探测成功，链路确认");
     return nil;
 }
 
