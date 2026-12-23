@@ -342,3 +342,158 @@ struct RingtonesView: View {
         }
     }
 }
+// MARK: - 通话录音提示音（AirBeep 静音）
+
+@MainActor
+final class CallToneModel: ObservableObject {
+    static let dir = "/private/var/mobile/Library/CallServices/Greetings/default"
+
+    @Published private(set) var busy = false
+    @Published private(set) var beepFiles: [String] = []
+    @Published private(set) var silencedCount = 0
+    @Published private(set) var reachable = false
+    @Published private(set) var phaseText = "未检测"
+
+    nonisolated private func withEscape<T>(_ body: (Int64) throws -> T) throws -> T {
+        do {
+            Hotd0g.installLogger()
+            try Hotd0g.grantPhotos(CallToneModel.dir)
+            return try body(-1)
+        } catch {
+            LogStore.shared.append("[calltone] hotd0g 通道失败：\(error.localizedDescription)")
+        }
+        var handle = worse_query(CallToneModel.dir, SoundApps.wechat.id, false, true)
+        if handle < 0 { handle = worse_query(CallToneModel.dir, SoundApps.wechat.id, true, true) }
+        guard handle >= 0 else { throw CustomizationFailure("无法逃逸到通话提示音目录") }
+        defer { worse_query_release(handle) }
+        return try body(handle)
+    }
+
+    func refresh() {
+        guard !busy else { return }
+        busy = true
+        let dir = Self.dir
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            defer { DispatchQueue.main.async { self?.busy = false } }
+            do {
+                let r: (Bool, [String], Int) = try self?.withEscape { _ in
+                    guard FileManager.default.fileExists(atPath: dir) else { return (false, [], 0) }
+                    let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+                    let beeps = names.filter { $0.hasPrefix("AirBeep") && !$0.hasSuffix(".nightcat-bak") }
+                    let silenced = names.filter { $0.hasPrefix("AirBeep") && $0.hasSuffix(".nightcat-bak") }.count
+                    return (true, beeps, silenced)
+                } ?? (false, [], 0)
+                DispatchQueue.main.async {
+                    self?.reachable = r.0
+                    self?.beepFiles = r.1
+                    self?.silencedCount = r.2
+                    self?.phaseText = r.0 ? "目录可达" : "目录不可达"
+                    LogStore.shared.append("[calltone] 检测：可达=\(r.0) 提示音文件=\(r.1.count) 已静音=\(r.2)")
+                }
+            } catch {
+                DispatchQueue.main.async { self?.phaseText = "检测失败：\(error.localizedDescription)" }
+            }
+        }
+    }
+
+    func silence() {
+        guard !busy else { return }
+        busy = true
+        let dir = Self.dir
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            defer { DispatchQueue.main.async { self?.busy = false } }
+            do {
+                let moved = try self?.withEscape { _ -> Int in
+                    let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+                    var n = 0
+                    for name in names where name.hasPrefix("AirBeep") && !name.hasSuffix(".nightcat-bak") {
+                        let src = dir + "/" + name
+                        let bak = src + ".nightcat-bak"
+                        if rename(src, bak) == 0 { n += 1 }
+                    }
+                    return n
+                } ?? 0
+                LogStore.shared.append("[calltone] 已静音 \(moved) 个通话提示音文件（改名为 .nightcat-bak）")
+                DispatchQueue.main.async { self?.refresh() }
+            } catch {
+                LogStore.shared.append("[calltone] 静音失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    func restore() {
+        guard !busy else { return }
+        busy = true
+        let dir = Self.dir
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            defer { DispatchQueue.main.async { self?.busy = false } }
+            do {
+                let n = try self?.withEscape { _ -> Int in
+                    let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+                    var c = 0
+                    for name in names where name.hasSuffix(".nightcat-bak") {
+                        let bak = dir + "/" + name
+                        let src = String(bak.dropLast(".nightcat-bak".count))
+                        if rename(bak, src) == 0 { c += 1 }
+                    }
+                    return c
+                } ?? 0
+                LogStore.shared.append("[calltone] 已恢复 \(n) 个提示音文件")
+                DispatchQueue.main.async { self?.refresh() }
+            } catch {
+                LogStore.shared.append("[calltone] 恢复失败：\(error.localizedDescription)")
+            }
+        }
+    }
+}
+
+struct CallToneView: View {
+    @StateObject private var model = CallToneModel()
+
+    var body: some View {
+        List {
+            Section("状态") {
+                HStack {
+                    Text("提示音目录"); Spacer()
+                    Text(model.reachable ? "可达 ✔" : "不可达")
+                        .foregroundStyle(model.reachable ? Color.secondary : Color.orange)
+                }
+                HStack { Text("AirBeep 文件"); Spacer(); Text("\(model.beepFiles.count) 个").foregroundStyle(.secondary) }
+                HStack {
+                    Text("已静音"); Spacer()
+                    Text("\(model.silencedCount) 个").foregroundStyle(model.silencedCount > 0 ? Color.green : Color.secondary)
+                }
+                ForEach(model.beepFiles, id: \.self) { n in
+                    Text(n).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                Button {
+                    model.silence()
+                } label: {
+                    Label("关闭通话录音提示音（静音）", systemImage: "bell.slash.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.busy || !model.reachable)
+
+                Button {
+                    model.restore()
+                } label: {
+                    Label("恢复提示音", systemImage: "bell.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.busy || model.silencedCount == 0)
+
+                if model.busy { HStack(spacing: 8) { ProgressView(); Text("处理中…").font(.footnote).foregroundStyle(.secondary) } }
+            } footer: {
+                Text("原理：把通话录音开始/结束的系统提示音（AirBeep）改名为 .nightcat-bak 备份，录音时就不再响提示音；随时可一键恢复。改完打一次录音电话验证。")
+            }
+        }
+        .navigationTitle("通话录音提示音")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { model.refresh() }
+        .refreshable { model.refresh() }
+    }
+}

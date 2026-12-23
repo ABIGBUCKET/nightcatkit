@@ -32,6 +32,7 @@ struct FiveGTabView: View {
         NavigationStack {
             Form {
                 statusSection
+                checkupSection
                 oneClickSection
                 advancedSection
                 logSection
@@ -69,6 +70,27 @@ struct FiveGTabView: View {
             } else if !store.status.escapeUsable {
                 Text("沙盒逃逸不可用：请确认用 SideStore / AltStore / Feather 侧载且签名保留了 group.com.nightcat.kit。").foregroundStyle(.red)
             }
+        }
+    }
+
+    // MARK: - 5G 体检（回读配置是否已写入）
+
+    private var checkupSection: some View {
+        let files = store.status.files
+        let anyStandalone = files.contains { $0.state.standalone5G }
+        let anyRoaming = files.contains { $0.state.freeRoaming }
+        let anyVoNR = files.contains { $0.state.voNR }
+        let scanned = !files.isEmpty
+        return Section {
+            LabeledRow("独立 5G（SA）", !scanned ? "未检测" : (anyStandalone ? "已写入 ✔" : "未写入 ✘"), ok: anyStandalone)
+            LabeledRow("免漫游", !scanned ? "未检测" : (anyRoaming ? "已写入 ✔" : "未写入 ✘"), ok: anyRoaming)
+            LabeledRow("5G 高清通话（VoNR）", !scanned ? "未检测" : (anyVoNR ? "已写入 ✔" : "未写入 ✘"), ok: anyVoNR)
+            LabeledRow("Overlay 目录", store.status.overlayReachable ? "可达 ✔" : "不可达 ✘", ok: store.status.overlayReachable)
+            LabeledRow("已备份份数", "\(store.status.backupCount) 份", ok: store.status.backupCount > 0)
+        } header: {
+            Text("5G 体检（回读配置）")
+        } footer: {
+            Text("只反映 overlay 里对应键位是否已写入；是否真正生效要重启后到 设置→蜂窝网络→蜂窝数据选项 查看「独立 5G」开关。未写入就点下面「一键开启」。")
         }
     }
 

@@ -105,6 +105,13 @@ struct SoundTabView: View {
                 Label("系统铃声库（全系统铃声）", systemImage: "music.note.list")
                     .frame(maxWidth: .infinity)
             }
+
+            NavigationLink {
+                CallToneView()
+            } label: {
+                Label("通话录音提示音（关闭录音提示音）", systemImage: "waveform.badge.minus")
+                    .frame(maxWidth: .infinity)
+            }
         } header: {
             Text("操作")
         } footer: {
