@@ -1260,9 +1260,10 @@ final class PiPRefreshGuide: NSObject, ObservableObject {
         UIGraphicsPopContext()
 
         var format: CMVideoFormatDescription?
-        guard CMVideoFormatDescriptionCreateWithPixelBuffer(allocator: kCFAllocatorDefault,
-                                                            pixelBuffer: pb,
-                                                            formatDescriptionOut: &format) == noErr,
+        guard CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault,
+                                             formatType: kCMVideoCodecType_32BGRA,
+                                             extensions: nil,
+                                             formatDescriptionOut: &format) == noErr,
               let fmt = format else { return nil }
         var timing = CMSampleTimingInfo(
             duration: CMTime(value: 1, timescale: 30),
