@@ -5,6 +5,7 @@
 
 import SwiftUI
 import CoreLocation
+import CoreMedia
 import MapKit
 import UIKit
 import UniformTypeIdentifiers
@@ -1255,7 +1256,7 @@ final class PiPRefreshGuide: NSObject, ObservableObject {
         ctx.setFillColor(CGColor(gray: 0, alpha: 0))
         ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
         UIGraphicsPushContext(ctx)
-        image.draw(in: CGRect(x: 0, y: 0, width: w, height: h))
+        UIImage(cgImage: image).draw(in: CGRect(x: 0, y: 0, width: w, height: h))
         UIGraphicsPopContext()
 
         var format: CMVideoFormatDescription?
@@ -1269,8 +1270,11 @@ final class PiPRefreshGuide: NSObject, ObservableObject {
             decodeTimeStamp: .invalid)
         var sampleOut: CMSampleBuffer?
         guard CMSampleBufferCreateForImageBuffer(allocator: kCFAllocatorDefault,
-                                                 imageBuffer: pb, dataReady: true,
-                                                 userData: nil, formatDescription: fmt,
+                                                 imageBuffer: pb,
+                                                 dataReady: true,
+                                                 makeDataReadyCallback: nil,
+                                                 refcon: nil,
+                                                 formatDescription: fmt,
                                                  sampleTiming: &timing,
                                                  sampleBufferOut: &sampleOut) == noErr else { return nil }
         return sampleOut
