@@ -149,6 +149,17 @@ enum StatusBarArchive {
             return add(.dict(pairs))
         }
 
+        func addHiddenSecondary(name: String?) -> Int {
+            var pairs: [(String, BPValue)] = [("enabled", .bool(false))]
+            if let name, !name.isEmpty {
+                let idx = add(.string(String(name.prefix(64))))
+                pairs.append(("crossfadeString", .uid(idx)))
+                pairs.append(("string", .uid(idx)))
+            }
+            pairs.append(("$class", classUID("STStatusBarDataEntry", entryChain)))
+            return add(.dict(pairs))
+        }
+
         func addStringEntry(_ text: String) -> Int {
             let textIndex = add(.string(String(text.prefix(64))))
             let pairs: [(String, BPValue)] = [
@@ -242,7 +253,9 @@ enum StatusBarArchive {
             let bars = config.gsmOn ? config.gsmBars : nil
             dataPairs.append(("cellularEntry", .uid(addCellular(name, bars: bars, type: config.cellularType))))
         }
-        if (config.secondaryCarrierOn && !config.secondaryCarrier.isEmpty) || config.secondaryGsmOn {
+        if config.hideSecondary {
+            dataPairs.append(("secondaryCellularEntry", .uid(addHiddenSecondary(name: config.hideSecondaryName))))
+        } else if (config.secondaryCarrierOn && !config.secondaryCarrier.isEmpty) || config.secondaryGsmOn {
             let name = config.secondaryCarrierOn ? config.secondaryCarrier : nil
             let bars = config.secondaryGsmOn ? config.secondaryGsmBars : nil
             let secondaryType = hasPrimaryCellular ? 0 : config.cellularType

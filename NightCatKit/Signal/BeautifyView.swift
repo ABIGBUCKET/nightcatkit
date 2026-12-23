@@ -68,13 +68,20 @@ struct BeautifyView: View {
 
     private var secondarySection: some View {
         Section("副卡") {
-            Toggle("自定义副卡运营商名", isOn: $config.secondaryCarrierOn)
-            if config.secondaryCarrierOn {
-                TextField("副卡运营商名（≤64 字符）", text: $config.secondaryCarrier)
-            }
-            Toggle("自定义副卡信号条数", isOn: $config.secondaryGsmOn)
-            if config.secondaryGsmOn {
-                Stepper("副卡信号：\(config.secondaryGsmBars) 格", value: $config.secondaryGsmBars, in: 0...5)
+            Toggle("隐藏副卡（整条不显示，含名称/信号格）", isOn: $config.hideSecondary)
+            if config.hideSecondary {
+                TextField("隐藏档案运营商名（必填，如：中国联通）", text: $config.hideSecondaryName)
+                Text("隐藏靠写 enabled=false 的副卡条目实现（整条移除）；内部需带一个运营商名给系统认，但界面上不会显示。")
+                    .font(.caption2).foregroundStyle(.secondary)
+            } else {
+                Toggle("自定义副卡运营商名", isOn: $config.secondaryCarrierOn)
+                if config.secondaryCarrierOn {
+                    TextField("副卡运营商名（≤64 字符）", text: $config.secondaryCarrier)
+                }
+                Toggle("自定义副卡信号条数", isOn: $config.secondaryGsmOn)
+                if config.secondaryGsmOn {
+                    Stepper("副卡信号：\(config.secondaryGsmBars) 格", value: $config.secondaryGsmBars, in: 0...5)
+                }
             }
         }
     }
