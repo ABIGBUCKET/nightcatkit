@@ -20,6 +20,8 @@ struct LocationTabView: View {
     @State private var showFavoriteNameAlert = false
     @State private var favoriteName = ""
     @State private var showAdvanced = false
+    @State private var injectionNotice: String?
+    @State private var sawInjecting = false
 
     var body: some View {
         NavigationStack {
@@ -38,6 +40,31 @@ struct LocationTabView: View {
                 noteSection
             }
             .toolbar(.hidden, for: .navigationBar)
+            .onChange(of: store.phase) { ph in
+                switch ph {
+                case .injecting:
+                    sawInjecting = true
+                    injectionNotice = "注入已开始（\(store.mode.rawValue)模式），坐标流正在推送。已拉起浮窗指引：按小窗提示关闭「定位服务」→ 等倒计时 → 重新打开，注入坐标即全系统生效。"
+                case .failed(let e):
+                    injectionNotice = "注入失败：\(e)。可重试；若反复失败请看日志页 iAP2 链路状态。"
+                case .idle:
+                    if sawInjecting {
+                        sawInjecting = false
+                        injectionNotice = store.refreshGuideEnabled
+                            ? "已停止注入。已拉起恢复指引：关闭「定位服务」→ 等倒计时 → 重新打开即可恢复真实 GPS。"
+                            : "已停止注入。建议点「浮窗指引刷新定位服务」恢复真实 GPS。"
+                    }
+                default:
+                    break
+                }
+            }
+            .alert("虚拟定位", isPresented: Binding(
+                get: { injectionNotice != nil },
+                set: { if !$0 { injectionNotice = nil } })) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(injectionNotice ?? "")
+            }
             .alert("收藏当前坐标", isPresented: $showFavoriteNameAlert) {
                 TextField("名称（可留空自动取坐标）", text: $favoriteName)
                 Button("收藏") {
@@ -302,6 +329,13 @@ struct LocationTabView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
+                if store.phase == .linking || store.phase == .ready {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("iAP2 链路建立中（虚拟配件握手与 MFi 认证）…")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
             }
             Button {
                 guide.finish()
@@ -1058,15 +1092,8 @@ final class PiPRefreshGuide: NSObject, ObservableObject {
         }
         let lv = AVSampleBufferDisplayLayer()
         lv.videoGravity = .resizeAspect
-        var tb: CMTimebase?
-        CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault,
-                                        sourceClock: CMClock.hostTimeClock,
-                                        timebaseOut: &tb)
-        if let tb {
-            CMTimebaseSetTime(tb, CMTime(value: 0, timescale: 600))
-            CMTimebaseSetRate(tb, 1.0)
-            lv.controlTimebase = tb
-        }
+        // 不设置 controlTimebase（CMTimebase C API 在新 SDK 已移除）；
+        // 供帧节奏由 enqueue + delegate 控制即可，PiP 内容正常显示。
         layer = lv
 
         let hv = UIView()
@@ -1203,7 +1230,8 @@ final class PiPRefreshGuide: NSObject, ObservableObject {
             s.draw(at: CGPoint(x: (size.width - ss.width) / 2, y: 262))
         }
         guard let cg = img.cgImage, let sb = Self.sampleBuffer(from: cg) else { return }
-        layer.enqueue(sb)
+        // 新 SDK 中 enqueue 声明为 throws；try? 在旧 SDK 仅产生无害警告
+        try? layer.enqueue(sb)
         floating = pip?.isPictureInPictureActive ?? false
     }
 
@@ -1252,10 +1280,7 @@ final class PiPRefreshGuide: NSObject, ObservableObject {
 extension PiPRefreshGuide: AVPictureInPictureSampleBufferPlaybackDelegate {
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     setPlaying playing: Bool) {
-        DispatchQueue.main.async { [weak self] in
-            guard let tb = self?.layer?.controlTimebase else { return }
-            CMTimebaseSetRate(tb, playing ? 1.0 : 0.0)
-        }
+        // 供帧模式：无需 seek/pause 控制，保持默认即可
     }
 
     func pictureInPictureControllerTimeRangeDidEnd(_ pictureInPictureController: AVPictureInPictureController) {

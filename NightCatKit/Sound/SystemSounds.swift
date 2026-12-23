@@ -426,6 +426,7 @@ final class CallToneModel: ObservableObject {
     @Published private(set) var phaseText = "未检测"
     @Published private(set) var states: [CallToneFileState] = []
     @Published private(set) var legacyFiles: [String] = []
+    @Published var lastNotice: String?   // 操作完成弹窗（成功/失败统一反馈）
 
     var silencedCount: Int { states.filter { $0.silenced }.count }
     var existingCount: Int { states.filter { $0.exists }.count }
@@ -599,10 +600,16 @@ final class CallToneModel: ObservableObject {
                     return parts.joined(separator: "，")
                 } ?? ""
                 LogStore.shared.append("[calltone] 静音完成：\(summary)")
-                DispatchQueue.main.async { self?.refresh() }
+                DispatchQueue.main.async {
+                    self?.refresh()
+                    self?.lastNotice = "静音完成：\(summary)。改动立即生效；打一次录音电话验证，若仍响请重启手机后再试一次。"
+                }
             } catch {
                 LogStore.shared.append("[calltone] 静音失败：\(error.localizedDescription)")
-                DispatchQueue.main.async { self?.phaseText = "静音失败：\(error.localizedDescription)" }
+                DispatchQueue.main.async {
+                    self?.phaseText = "静音失败：\(error.localizedDescription)"
+                    self?.lastNotice = "静音失败：\(error.localizedDescription)。请重试一次；若仍失败请在日志页查看详情。"
+                }
             }
         }
     }
@@ -654,10 +661,16 @@ final class CallToneModel: ObservableObject {
                     return parts.joined(separator: "，")
                 } ?? ""
                 LogStore.shared.append("[calltone] 恢复完成：\(summary)")
-                DispatchQueue.main.async { self?.refresh() }
+                DispatchQueue.main.async {
+                    self?.refresh()
+                    self?.lastNotice = "恢复完成：\(summary)。系统提示音已写回原件。"
+                }
             } catch {
                 LogStore.shared.append("[calltone] 恢复失败：\(error.localizedDescription)")
-                DispatchQueue.main.async { self?.phaseText = "恢复失败：\(error.localizedDescription)" }
+                DispatchQueue.main.async {
+                    self?.phaseText = "恢复失败：\(error.localizedDescription)"
+                    self?.lastNotice = "恢复失败：\(error.localizedDescription)。"
+                }
             }
         }
     }
@@ -726,5 +739,12 @@ struct CallToneView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.refresh() }
         .refreshable { model.refresh() }
+        .alert("通话录音提示音", isPresented: Binding(
+            get: { model.lastNotice != nil },
+            set: { if !$0 { model.lastNotice = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(model.lastNotice ?? "")
+        }
     }
 }
