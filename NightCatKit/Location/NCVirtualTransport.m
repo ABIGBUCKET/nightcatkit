@@ -140,9 +140,9 @@ static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
 /// 读当前可用的全部数据（流语义：有多少读多少，不凑满；超时无数据返回 nil）。
 - (nullable NSData *)readAvailableMaxLength:(NSUInteger)maxLength timeout:(NSTimeInterval)timeout timedOut:(bool *)timedOut error:(NSError * _Nullable * _Nullable)error {
     NSMutableData *out = [NSMutableData data];
-    uint8_t stack[8192];
     __block BOOL timed = NO, failed = NO;
     dispatch_sync(_queue, ^{
+        uint8_t stack[8192];
         if (self->_fd < 0) { failed = YES; return; }
         struct pollfd pfd = { .fd = self->_fd, .events = POLLIN };
         int pr = poll(&pfd, 1, (int)(timeout * 1000));
