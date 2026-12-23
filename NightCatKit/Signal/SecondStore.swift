@@ -47,6 +47,7 @@ struct SecondStatus: Equatable {
     var osSupported = false
     var escapeUsable = false
     var archiveExists = false
+    var archiveLocked = false
     var secondary = StatusBarArchive.SecondaryState()
     var hasBackup = false
     var backupDate: Date?
@@ -197,6 +198,39 @@ final class SecondStore: ObservableObject {
         }
     }
 
+    /// 覆盖档案被加了 UF_IMMUTABLE 时 chmod 会 EPERM，先用 hotd0g shim 清掉。
+    private func clearImmutableIfNeeded(_ path: String) {
+        var st = stat()
+        guard stat(path, &st) == 0, (st.st_flags & 0x2) != 0 else { return }
+        do {
+            try Hotd0g.setLocked(path, false)
+            log.append("[lock] 已清除不可变标志（UF_IMMUTABLE）：\(path)")
+        } catch {
+            log.append("[lock] 清除不可变标志失败：\(error.localizedDescription)")
+        }
+    }
+
+    /// 改权限（先清不可变标志；失败则重新授权后重试一次）。
+    @discardableResult
+    private func setMode(_ path: String, _ mode: mode_t) -> Bool {
+        clearImmutableIfNeeded(path)
+        if chmod(path, mode) == 0 { return true }
+        let firstErr = errno
+        _ = try? Hotd0g.grant(Self.springBoardDir)
+        if chmod(path, mode) == 0 { return true }
+        log.append("[lock] chmod \(path) → 0o\(String(mode, radix: 8)) 失败：errno=\(firstErr)/\(errno) \(String(cString: strerror(errno)))")
+        return false
+    }
+
+    /// 应用后把覆盖档案锁只读（0444）：防 systemstatusd / 系统缓存把旧覆盖写回，
+    /// 这样「注销（刷新 SpringBoard）」就能直接生效，且重启后隐藏设置保持。
+    @discardableResult
+    private func lockArchiveReadOnly(_ path: String) -> Bool {
+        guard setMode(path, 0o444) else { return false }
+        var st = stat()
+        return stat(path, &st) == 0 && (st.st_mode & 0o222) == 0
+    }
+
     // MARK: - State file
 
     struct StateFile: Codable {
@@ -245,6 +279,10 @@ final class SecondStore: ObservableObject {
                     st.archiveExists = true
                     st.secondary = StatusBarArchive.secondaryState(from: data) ?? .init()
                 }
+                var mainSt = stat()
+                if lstat(StatusBarArchive.path, &mainSt) == 0 {
+                    st.archiveLocked = (mainSt.st_mode & 0o222) == 0
+                }
                 var backupSt = stat()
                 if lstat(StatusBarArchive.backupPath, &backupSt) == 0 {
                     st.hasBackup = true
@@ -276,16 +314,24 @@ final class SecondStore: ObservableObject {
                 try writeFile(StatusBarArchive.backupPath, original, create: true)
                 log.append("[backup] 原档案已备份到 .hidesecond/StatusBarOverrides.archive.orig")
             }
+            // 旧档案可能被上次应用锁成只读 0444：先解锁再覆盖
+            _ = setMode(StatusBarArchive.path, 0o644)
             try writeFile(StatusBarArchive.path, data, create: true)
             // 读回校验
             guard let readback = readFile(StatusBarArchive.path), readback == data else {
                 throw SecondError.io("写后读校验失败：StatusBarOverrides.archive")
             }
+            // 锁只读 0444：防系统/缓存重写，注销即可生效、重启后隐藏设置保持
+            let locked = lockArchiveReadOnly(StatusBarArchive.path)
             let stateName: String? = config.hideSecondary ? config.hideSecondaryName
                 : (config.hidePrimary ? config.hidePrimaryName : nil)
             let action = config.hideSecondary ? "hide" : (config.hidePrimary ? "hide-primary" : "beautify")
             writeState(StateFile(action: action, date: Date(), name: stateName))
-            log.append("[write] 美化档案已写入并校验（\(data.count)B\(config.hideSecondary ? "，含隐藏副卡" : "")\(config.hidePrimary ? "，含隐藏主卡" : "")）")
+            if locked {
+                log.append("[write] 美化档案已写入并校验（\(data.count)B\(config.hideSecondary ? "，含隐藏副卡" : "")\(config.hidePrimary ? "，含隐藏主卡" : "")），已锁只读 0444")
+            } else {
+                log.append("[write] 美化档案已写入并校验（\(data.count)B），但只读锁定失败：重启后隐藏设置可能被系统恢复，恢复后重新应用一次")
+            }
         }
     }
 
@@ -296,15 +342,26 @@ final class SecondStore: ObservableObject {
     func restore() throws {
         try run("restore") {
             var removed = 0
+            // 先解锁只读 0444 再删除
+            _ = setMode(StatusBarArchive.path, 0o644)
             if unlink(StatusBarArchive.path) == 0 {
                 removed += 1
             } else if errno != ENOENT {
                 throw SecondError.io("unlink StatusBarOverrides.archive: " + String(cString: strerror(errno)))
             }
+            _ = setMode(StatusBarArchive.legacyPath, 0o644)
             if unlink(StatusBarArchive.legacyPath) == 0 { removed += 1 }
+            // 回读确认不存在：systemstatusd 缓存可能把覆盖写回
+            var st = stat()
+            if lstat(StatusBarArchive.path, &st) == 0 {
+                throw SecondError.io("覆盖档案删除后仍存在（可能被 systemstatusd 缓存写回）：请立刻重启手机后马上再点一次恢复原生")
+            }
+            if lstat(StatusBarArchive.legacyPath, &st) == 0 {
+                throw SecondError.io("旧版 statusBarOverrides 删除后仍存在：请立刻重启手机后再试")
+            }
             // 备份文件保留在 .hidesecond/ 仅作参考，不做自动写回
             writeState(StateFile(action: "restore", date: Date(), name: nil))
-            log.append("[restore] 已删除覆盖档案 \(removed) 个文件（备份保留在 .hidesecond/）→ 立刻重启手机生效，不要只注销")
+            log.append("[restore] 已删除覆盖档案 \(removed) 个文件并回读确认不存在（备份保留在 .hidesecond/）→ 立刻重启手机生效，不要只注销")
         }
     }
 
@@ -322,7 +379,7 @@ final class SecondStore: ObservableObject {
             log.append("[err] \(action): \(error.localizedDescription)")
             throw error
         }
-        log.append("[done] \(action) 完成，注销后生效")
+        log.append("[done] \(action) 完成（应用后注销刷新 SpringBoard 生效；恢复后需重启）")
     }
 
     // MARK: - 诊断导出

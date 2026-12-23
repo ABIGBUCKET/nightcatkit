@@ -40,8 +40,7 @@ struct SignalTabView: View {
                 Button("恢复原生（删除覆盖档案）", role: .destructive) { doRestore() }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("将删除状态栏覆盖档案（含隐藏副卡/主卡与美化），并解除只读。需要重启手机后生效。")
-            }
+                Text("将删除状态栏覆盖档案（含隐藏副卡/主卡与美化），并解除只读。需要重启手机后生效。")            }
         }
     }
 
@@ -76,6 +75,9 @@ struct SignalTabView: View {
                     return "有档案（无副卡条目）"
                 }()
                 NCStatusRow("副卡状态", text, tone: ours ? .ok : (s.entryPresent ? .warn : .idle))
+                NCStatusRow("覆盖档案权限",
+                            store.status.archiveLocked ? "已锁只读 0444 ✔" : "未锁定（重新应用一次可锁定）",
+                            tone: store.status.archiveLocked ? .ok : .warn)
             } else {
                 NCStatusRow("副卡状态", "未隐藏（实时）", tone: .idle)
             }
@@ -97,7 +99,7 @@ struct SignalTabView: View {
         } header: {
             Text("状态栏美化")
         } footer: {
-            Text("隐藏副卡/主卡、运营商名、信号格数、时间、电量、Wi-Fi、隐藏图标，全部在同一份档案里一次写入；只改美化项写完注销生效，含隐藏项请重启手机生效。")
+            Text("隐藏副卡/主卡、运营商名、信号格数、时间、电量、Wi-Fi、隐藏图标，全部在同一份档案里一次写入；写入后自动锁只读，点「注销」刷新 SpringBoard 即可生效（不用重启）；恢复原生后必须重启手机。")
         }
     }
 
@@ -122,7 +124,7 @@ struct SignalTabView: View {
         } header: {
             Text("系统操作")
         } footer: {
-            Text("注销用于快速预览（只改美化项时）；恢复原生 = 删除覆盖档案，之后必须重启手机。导出诊断会把当前档案的原始字节与解析结果复制到剪贴板，发给夜猫排查用。")
+            Text("注销（刷新 SpringBoard）用于应用后立即生效（档案已锁只读，含隐藏项也不用重启）；恢复原生 = 删除覆盖档案，之后必须重启手机、不要只注销。导出诊断会把当前档案的原始字节与解析结果复制到剪贴板，发给夜猫排查用。")
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }

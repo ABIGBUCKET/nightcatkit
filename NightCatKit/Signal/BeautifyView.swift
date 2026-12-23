@@ -12,6 +12,8 @@ struct BeautifyView: View {
     @State private var config: StatusBarConfig = loadSaved()
     @State private var busy = false
     @State private var message: String?
+    @State private var canRespring = false
+    @State private var showRespring = false
     @State private var detectedPrimary = ""
     @State private var detectedSecondary = ""
 
@@ -55,10 +57,16 @@ struct BeautifyView: View {
         .alert("提示", isPresented: Binding(
             get: { message != nil },
             set: { if !$0 { message = nil } })) {
-            Button("好", role: .cancel) {}
+            if canRespring {
+                Button("立即刷新 SpringBoard") { showRespring = true }
+                Button("稍后", role: .cancel) {}
+            } else {
+                Button("好", role: .cancel) {}
+            }
         } message: {
             Text(message ?? "")
         }
+        .sheet(isPresented: $showRespring) { NeoSpringView() }
     }
 
     // MARK: 主卡
@@ -90,7 +98,7 @@ struct BeautifyView: View {
             if config.hideSecondary {
                 hideNameField(placeholder: "副卡运营商名（可留空，自动取当前副卡名）",
                               text: $config.hideSecondaryName, detected: detectedSecondary)
-                Text("隐藏只隐藏显示，不关卡、不影响信号与通话；写入后需重启手机生效（systemstatusd 会缓存覆盖档案，只注销可能被旧缓存顶回）。")
+                Text("隐藏只隐藏显示，不关卡、不影响信号与通话；写入后档案自动锁只读 0444，点「注销 / 刷新 SpringBoard」即可生效（不用重启）。")
                     .font(.caption2).foregroundStyle(.secondary)
             } else {
                 Toggle("自定义副卡运营商名", isOn: $config.secondaryCarrierOn)
@@ -204,7 +212,7 @@ struct BeautifyView: View {
         NCNoticeSection(title: "须知", items: [
             "隐藏主卡/副卡与美化合并为同一份档案：隐藏 = 对应蜂窝条目写 enabled=false（类名与槽位一致），只隐藏显示，不影响信号与通话。",
             "写入会整份替换 StatusBarOverrides.archive（原档案自动备份，可在主页面「恢复原生」还原）。未开启的条目全部缺席透传实时数据。",
-            "只改美化项：点主页面「注销」即可预览；开启了隐藏主卡/副卡：请直接重启手机生效（systemstatusd 缓存覆盖档案，只注销可能被旧缓存顶回）。恢复/删除档案后也必须重启，不能只注销。",
+            "写入后自动把档案锁只读 0444（防 systemstatusd / 系统缓存把旧覆盖写回），点「注销」刷新 SpringBoard 即生效，含隐藏主卡/副卡也不用重启；若刷新没完成再重启手机。恢复/删除档案后必须重启手机，不能只注销。",
             "时间/运营商等文本最长 64 字符；信号条数主卡 0-5、Wi-Fi 0-3；电量 0-100。档案必须为二进制 plist，XML 会被 SpringBoard 把数字归零。"
         ])
     }
@@ -219,14 +227,12 @@ struct BeautifyView: View {
                 try store.applyBeautify(desired)
                 store.refresh()
                 DispatchQueue.main.async {
-                    if desired.hideSecondary || desired.hidePrimary {
-                        message = "档案已写入（含隐藏主卡/副卡）。请直接重启手机生效——只注销可能被 systemstatusd 的旧缓存顶回。"
-                    } else {
-                        message = "美化档案已写入。回主页面点「注销」刷新 SpringBoard 生效。"
-                    }
+                    canRespring = true
+                    message = "档案已写入并校验，已锁只读 0444。\n\n点「立即刷新 SpringBoard」即可生效（不用重启）；若刷新没完成，再手动重启手机。"
                 }
             } catch {
                 DispatchQueue.main.async {
+                    canRespring = false
                     message = "失败：\(error.localizedDescription)"
                 }
             }
