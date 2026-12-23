@@ -259,16 +259,28 @@ final class MFiSigner {
             }
             publicKey = try publicKeyPoint(fromCertificate: certificate)
         }
-        // SEC1 uncompressed private key: 04 || scalar(32) || X(32) || Y(32)
+        // SEC1 uncompressed private key: 04 || scalar(32) || X(32) || Y(32)（SecKey X9.63 顺序）
         let sec1 = Data([0x04]) + scalar + Data(publicKey.dropFirst())
 
         // 路线 1：CryptoKit（corecrypto 纯软件实现，不走 Security framework 导入限制）。
-        // iOS 27 上 SecKeyCreateWithData 对 EC 私钥全格式返回 -50，CryptoKit 通常可行。
-        if let ck = try? P256.Signing.PrivateKey(x963Representation: sec1) {
-            LogStore.shared.append("[mfi] CryptoKit 私钥导入成功（X9.63 \(sec1.count)B）")
+        // 注意：CryptoKit x963Representation（private key）= 04||X||Y||K（公钥在前，private key 在尾），
+        // 与 SecKeyCreateWithData 的 04||K||X||Y 顺序相反！两种顺序都试。
+        let ckX963 = Data(publicKey) + scalar
+        do {
+            let ck = try P256.Signing.PrivateKey(x963Representation: ckX963)
+            LogStore.shared.append("[mfi] CryptoKit 私钥导入成功（x963 04||X||Y||K，\(ckX963.count)B）")
             return (ck, nil)
+        } catch {
+            LogStore.shared.append("[mfi] CryptoKit 04||X||Y||K 失败：\(error.localizedDescription)")
         }
-        LogStore.shared.append("[mfi] CryptoKit X9.63 导入也失败，改试 SecKey 多格式…")
+        do {
+            let ck = try P256.Signing.PrivateKey(x963Representation: sec1)
+            LogStore.shared.append("[mfi] CryptoKit 私钥导入成功（x963 04||K||X||Y）")
+            return (ck, nil)
+        } catch {
+            LogStore.shared.append("[mfi] CryptoKit 04||K||X||Y 也失败：\(error.localizedDescription)")
+        }
+        LogStore.shared.append("[mfi] CryptoKit 全部失败，改试 SecKey 多格式…")
 
         // RFC5915 SEC1 DER：ECPrivateKey { version=1, privateKey, [1] publicKey }
         let sec1DER = Self.rfc5915DER(scalar: scalar, publicKey: publicKey)
