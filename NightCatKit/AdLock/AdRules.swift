@@ -22,6 +22,7 @@
 //  服务端实时下发或内存直载的开屏需配合代理工具去广告规则。
 
 import Foundation
+import Darwin
 
 struct AdRule: Identifiable, Hashable {
     enum Kind: String, Hashable {
@@ -457,24 +458,37 @@ enum AdRules {
         "com.meituan.itakeaway": "美团外卖",
     ]
 
+    // MARK: - 崩溃定位 trace（写 Documents/adlock-trace.log，与 AdLockStore.trace 同文件）
+    static func tr(_ s: String) {
+        let line = "AD:\(s)\n"
+        guard let d = line.data(using: .utf8) else { return }
+        let dir = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? NSTemporaryDirectory()
+        let path = (dir as NSString).appendingPathComponent("adlock-trace.log")
+        let fd = path.withCString { open($0, O_CREAT | O_WRONLY | O_APPEND, 0o644) }
+        guard fd >= 0 else { return }
+        d.withUnsafeBytes { _ = Darwin.write(fd, $0.baseAddress, d.count) }
+        fsync(fd)
+        close(fd)
+    }
+
     // MARK: - 分类启发式（照搬 Erosion）
 
     /// 目录名像广告/SDK 缓存则返回展示名。先查精确表；否则 token 启发式
     /// 要求含 "ad"/"ads" token + splash/launch/cache/sdk 类修饰 token，
     /// 避免仅含字母 "ad" 的名字（如 Downloads）误报。
     static func classifyDirectory(name: String) -> String? {
+        tr("cd1 \(String(name.prefix(50)))")
         let lower = name.lowercased()
+        tr("cd2")
         if neverTouchNames.contains(lower) { return nil }
+        tr("cd3")
         if let label = adDirectoryNames[lower] { return label }
+        tr("cd4")
         for p in adDirectoryPrefixes {
             if lower.hasPrefix(p.prefix) { return "\(p.label) (\(name))" }
         }
-        let tokens = boundaryTokens(name)
-        guard tokens.contains("ad") || tokens.contains("ads") else { return nil }
-        let modifiers: Set<String> = ["sdk", "splash", "launch", "cache", "banner", "interstitial", "mob"]
-        if tokens.contains(where: { modifiers.contains($0) }) {
-            return "广告缓存目录 (\(name))"
-        }
+        tr("cd5-skipboundary")
+        // 临时禁用 boundaryTokens 启发式（疑似在个别超长/含数字点的目录名上崩溃），先保不闪退。
         return nil
     }
 
