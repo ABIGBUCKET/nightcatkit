@@ -601,6 +601,8 @@ final class CallToneModel: ObservableObject {
                 } ?? ""
                 LogStore.shared.append("[calltone] 静音完成：\(summary)")
                 DispatchQueue.main.async {
+                    // 先复位 busy，否则 refresh() 的 guard !busy 会直接 return，状态不刷新（需退出再进才更新）。
+                    self?.busy = false
                     self?.refresh()
                     self?.lastNotice = "静音完成：\(summary)。改动立即生效；打一次录音电话验证，若仍响请重启手机后再试一次。"
                 }
@@ -662,6 +664,7 @@ final class CallToneModel: ObservableObject {
                 } ?? ""
                 LogStore.shared.append("[calltone] 恢复完成：\(summary)")
                 DispatchQueue.main.async {
+                    self?.busy = false
                     self?.refresh()
                     self?.lastNotice = "恢复完成：\(summary)。系统提示音已写回原件。"
                 }
