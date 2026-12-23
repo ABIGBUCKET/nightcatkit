@@ -13,6 +13,7 @@
 
 import Foundation
 import Security
+import CryptoKit
 
 enum MFiSignerError: LocalizedError {
     case missingResource(String)
@@ -84,6 +85,8 @@ final class MFiSigner {
     /// 发给 iPhone 的 leaf 证书 DER（原样字节）
     private(set) var certificateData: Data = Data()
     private var privateKey: SecKey?
+    /// CryptoKit 路线（iOS 27 的 SecKeyCreateWithData 拒绝 EC 私钥导入时用）
+    private var ckKey: P256.Signing.PrivateKey?
 
     /// 从 App bundle 加载并解析证书与私钥。
     func loadCredentials() throws {
@@ -100,10 +103,15 @@ final class MFiSigner {
         LogStore.shared.append("[mfi] leaf 证书 \(certificateData.count)B，私钥就绪")
     }
 
-    var isReady: Bool { privateKey != nil && !certificateData.isEmpty }
+    var isReady: Bool { (privateKey != nil || ckKey != nil) && !certificateData.isEmpty }
 
     /// 认证挑战签名：ECDSA P-256，消息 SHA-256，DER（X9.62）输出。
     func signChallenge(_ challenge: Data) throws -> Data {
+        // CryptoKit 路线：raw r||s → X9.62 DER
+        if let ck = ckKey {
+            let sig = try ck.signature(for: challenge)
+            return Self.rawSignatureToDER(sig.rawRepresentation)
+        }
         guard let key = privateKey else { throw MFiSignerError.keychain("private key not loaded") }
         var error: Unmanaged<CFError>?
         guard let sig = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256,
@@ -111,6 +119,21 @@ final class MFiSigner {
             throw MFiSignerError.keychain(error?.takeRetainedValue().localizedDescription ?? "unknown")
         }
         return sig as Data
+    }
+
+    /// ECDSA raw r||s（各 32B）→ X9.62 DER（SEQUENCE { INTEGER r, INTEGER s }）。
+    static func rawSignatureToDER(_ raw: Data) -> Data {
+        func intDER(_ half: Data) -> Data {
+            var b = [UInt8](half)
+            var start = 0
+            while start < b.count - 1 && b[start] == 0 { start += 1 }
+            b = Array(b[start...])
+            if let first = b.first, first >= 0x80 { b.insert(0x00, at: 0) }
+            return derTLV(0x02, Data(b))
+        }
+        let r = intDER(raw.prefix(32))
+        let s = intDER(raw.suffix(32))
+        return derTLV(0x30, r + s)
     }
 
     // MARK: PKCS#7 → leaf 证书
@@ -236,6 +259,17 @@ final class MFiSigner {
         }
         // SEC1 uncompressed private key: 04 || scalar(32) || X(32) || Y(32)
         let sec1 = Data([0x04]) + scalar + publicKey.dropFirst()
+
+        // 路线 1：CryptoKit（corecrypto 纯软件实现，不走 Security framework 导入限制）。
+        // iOS 27 上 SecKeyCreateWithData 对 EC 私钥全格式返回 -50，CryptoKit 通常可行。
+        if let ck = try? P256.Signing.PrivateKey(x963Representation: sec1) {
+            self.ckKey = ck
+            self.privateKey = nil
+            LogStore.shared.append("[mfi] CryptoKit 私钥导入成功（X9.63 \(sec1.count)B）")
+            return
+        }
+        LogStore.shared.append("[mfi] CryptoKit X9.63 导入也失败，改试 SecKey 多格式…")
+
         // RFC5915 SEC1 DER：ECPrivateKey { version=1, privateKey, [1] publicKey }
         let sec1DER = Self.rfc5915DER(scalar: scalar, publicKey: publicKey)
 
