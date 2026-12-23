@@ -236,13 +236,64 @@ final class MFiSigner {
         }
         // SEC1 uncompressed private key: 04 || scalar(32) || X(32) || Y(32)
         let sec1 = Data([0x04]) + scalar + publicKey.dropFirst()
-        var error: Unmanaged<CFError>?
-        guard let key = SecKeyCreateWithData(sec1 as CFData,
-                                             [kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
-                                              kSecAttrKeyClass: kSecAttrKeyClassPrivate] as CFDictionary,
-                                             &error) else {
-            throw MFiSignerError.keychain(error?.takeRetainedValue().localizedDescription ?? "unknown")
+        // RFC5915 SEC1 DER：ECPrivateKey { version=1, privateKey, [1] publicKey }
+        let sec1DER = Self.rfc5915DER(scalar: scalar, publicKey: publicKey)
+
+        // 不同 iOS 版本对 SecKeyCreateWithData 的 EC 私钥格式要求不一，
+        // 逐个尝试并记录（iOS 27 上 X9.63 裸块会报 -50，DER 通常可过）。
+        let attempts: [(String, Data, [String: Any])] = [
+            ("X9.63(04||d||X||Y)", sec1, [
+                kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
+                kSecAttrKeyClass: kSecAttrKeyClassPrivate,
+            ]),
+            ("X9.63+keySize256", sec1, [
+                kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
+                kSecAttrKeyClass: kSecAttrKeyClassPrivate,
+                kSecAttrKeySizeInBits: 256,
+            ]),
+            ("PKCS#8 DER", der, [
+                kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
+                kSecAttrKeyClass: kSecAttrKeyClassPrivate,
+            ]),
+            ("RFC5915 SEC1 DER", sec1DER, [
+                kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
+                kSecAttrKeyClass: kSecAttrKeyClassPrivate,
+            ]),
+        ]
+        var lastError = "unknown"
+        for (name, data, attrs) in attempts {
+            var err: Unmanaged<CFError>?
+            if let key = SecKeyCreateWithData(data as CFData, attrs as CFDictionary, &err) {
+                LogStore.shared.append("[mfi] SecKey 构造成功（格式 \(name)，\(data.count)B）")
+                return key
+            }
+            lastError = err?.takeRetainedValue().localizedDescription ?? "unknown"
+            LogStore.shared.append("[mfi] SecKey 格式 \(name)（\(data.count)B）失败：\(lastError)")
         }
-        return key
+        throw MFiSignerError.keychain("所有 EC 私钥格式均被拒（最后一个：\(lastError)）")
+    }
+
+    /// 最小 DER TLV 编码。
+    private static func derTLV(_ tag: UInt8, _ content: Data) -> Data {
+        var out = Data([tag])
+        let n = content.count
+        if n < 0x80 {
+            out.append(UInt8(n))
+        } else if n < 0x100 {
+            out.append(contentsOf: [0x81, UInt8(n)])
+        } else {
+            out.append(contentsOf: [0x82, UInt8(n >> 8), UInt8(n & 0xFF)])
+        }
+        out.append(content)
+        return out
+    }
+
+    /// RFC5915：ECPrivateKey SEQ { version=1, privateKey OCTET STRING, [1] publicKey BIT STRING }。
+    private static func rfc5915DER(scalar: Data, publicKey: Data) -> Data {
+        var inner = Data()
+        inner += derTLV(0x02, Data([0x01]))                                  // version 1
+        inner += derTLV(0x04, scalar)                                        // privateKey
+        inner += derTLV(0xA1, derTLV(0x03, Data([0x00]) + publicKey))        // [1] BIT STRING
+        return derTLV(0x30, inner)
     }
 }
