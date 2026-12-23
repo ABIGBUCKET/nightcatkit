@@ -193,6 +193,7 @@ static NSString *NCHexPrefix(NSData *d, NSUInteger n) {
 @property(nonatomic, copy) NSString * _Nullable connectionUUID;
 @property(nonatomic, copy) NSString * _Nullable endpointUUID;
 @property(nonatomic, strong) NCStreamSocket *socket;
+@property(nonatomic, copy) void (^ _Nullable dataOutHandler)(NSData * _Nullable, NSString * _Nullable);
 @property(nonatomic, copy) NSString * _Nullable lastDiagnostic;
 @property(nonatomic, copy) NCVirtualEventHandler handler;
 @property(nonatomic, assign) void *client;          // ACCTransportClient 实例
@@ -332,13 +333,18 @@ static NSString *NCHexPrefix(NSData *d, NSUInteger n) {
     // ⚠️ 直接在回调线程写（不能派发到 _deviceQueue——那是读循环的常驻队列，会死锁）。
     // 参数顺序防御：不同固件可能以 (NSData*, NSString*) 或 (NSString*, NSData*) 调用。
     __weak typeof(self) wself = self;
-    void (^dataOutHandler)(NSData *, NSString *) = ^(NSData *arg1, NSString *arg2) {
+    // ⚠️ 必须 self 强引用（copy 到堆）：否则是栈 block，setUpCoreAccessories 返回后栈帧销毁，
+    // CA 后续回调 dataOutHandler 会拿到无效 block（这是回环 0B / no_detection 的关键嫌疑）。
+    self.dataOutHandler = ^(NSData *arg1, NSString *arg2) {
         __strong typeof(wself) sself = wself;
+        NCLog([NSString stringWithFormat:@"[virtual] dataOutHandler 被调用 arg1=%@ arg2=%@",
+              NSStringFromClass([arg1 class]), NSStringFromClass([arg2 class])]);
+        if (!sself || sself->_closed) return;
         NSData *data = arg1;
         if (![data isKindOfClass:[NSData class]]) {
             data = [arg2 isKindOfClass:[NSData class]] ? (NSData *)arg2 : nil;
         }
-        if (!sself || sself->_closed || data.length == 0) return;
+        if (data.length == 0) return;
         NCLog([NSString stringWithFormat:@"[virtual] CA→配件 %luB: %@",
               (unsigned long)data.length, NCHexPrefix(data, 16)]);
         const uint8_t *bytes = data.bytes;
@@ -373,7 +379,7 @@ static NSString *NCHexPrefix(NSData *d, NSUInteger n) {
          NCEndpointTransportType,  // transportType（int 5）
          NCEndpointProtocol,       // protocol（int 4）
          identifier,               // identifier
-         dataOutHandler,           // andDataOutHandler
+         self.dataOutHandler,      // andDataOutHandler（堆 block，self 强引用，避免悬垂）
          connection,               // forConnectionWithUUID（connection 对象！不是 UUID 字符串）
          NO);                      // publishConnection:NO，之后单独 publish
     if (!endpoint) {
