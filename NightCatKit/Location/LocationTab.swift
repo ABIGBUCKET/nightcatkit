@@ -1260,8 +1260,11 @@ final class PiPRefreshGuide: NSObject, ObservableObject {
         UIGraphicsPopContext()
 
         var format: CMVideoFormatDescription?
+        let bgraCodec: FourCharCode = 0x4247_5241  // 'BGRA'，对应 kCVPixelFormatType_32BGRA
         guard CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault,
-                                             formatType: kCMVideoCodecType_32BGRA,
+                                             codecType: bgraCodec,
+                                             width: Int32(w),
+                                             height: Int32(h),
                                              extensions: nil,
                                              formatDescriptionOut: &format) == noErr,
               let fmt = format else { return nil }
