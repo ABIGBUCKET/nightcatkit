@@ -99,7 +99,9 @@ final class MFiSigner {
             throw MFiSignerError.missingResource("identity.pk8")
         }
         certificateData = try Self.leafCertificate(fromPKCS7: p7b)
-        privateKey = try Self.privateKey(fromPKCS8: pk8, certificate: certificateData)
+        let (ck, sk) = try Self.privateKey(fromPKCS8: pk8, certificate: certificateData)
+        ckKey = ck
+        privateKey = sk
         LogStore.shared.append("[mfi] leaf 证书 \(certificateData.count)B，私钥就绪")
     }
 
@@ -221,7 +223,7 @@ final class MFiSigner {
         throw MFiSignerError.unsupported("证书里找不到 SPKI 公钥点")
     }
 
-    static func privateKey(fromPKCS8 der: Data, certificate: Data? = nil) throws -> SecKey {
+    static func privateKey(fromPKCS8 der: Data, certificate: Data? = nil) throws -> (P256.Signing.PrivateKey?, SecKey?) {
         var top = DERReader(der)
         var privateKeyInfo = try top.readElement()
         var p8 = DERReader(privateKeyInfo)
@@ -258,15 +260,13 @@ final class MFiSigner {
             publicKey = try publicKeyPoint(fromCertificate: certificate)
         }
         // SEC1 uncompressed private key: 04 || scalar(32) || X(32) || Y(32)
-        let sec1 = Data([0x04]) + scalar + publicKey.dropFirst()
+        let sec1 = Data([0x04]) + scalar + Data(publicKey.dropFirst())
 
         // 路线 1：CryptoKit（corecrypto 纯软件实现，不走 Security framework 导入限制）。
         // iOS 27 上 SecKeyCreateWithData 对 EC 私钥全格式返回 -50，CryptoKit 通常可行。
         if let ck = try? P256.Signing.PrivateKey(x963Representation: sec1) {
-            self.ckKey = ck
-            self.privateKey = nil
             LogStore.shared.append("[mfi] CryptoKit 私钥导入成功（X9.63 \(sec1.count)B）")
-            return
+            return (ck, nil)
         }
         LogStore.shared.append("[mfi] CryptoKit X9.63 导入也失败，改试 SecKey 多格式…")
 
@@ -299,7 +299,7 @@ final class MFiSigner {
             var err: Unmanaged<CFError>?
             if let key = SecKeyCreateWithData(data as CFData, attrs as CFDictionary, &err) {
                 LogStore.shared.append("[mfi] SecKey 构造成功（格式 \(name)，\(data.count)B）")
-                return key
+                return (nil, key)
             }
             lastError = err?.takeRetainedValue().localizedDescription ?? "unknown"
             LogStore.shared.append("[mfi] SecKey 格式 \(name)（\(data.count)B）失败：\(lastError)")
