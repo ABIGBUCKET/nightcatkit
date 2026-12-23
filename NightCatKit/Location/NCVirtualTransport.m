@@ -3,17 +3,25 @@
 //  NCVirtualTransport.m
 //  CoreAccessories 虚拟配件传输（机制逆向自 Reloc，dev.reloc.ios）。
 //
-//  关键调用链（从 Reloc 二进制交叉验证的 ObjC 选择子）：
-//  ACCTransportClient.sharedClient
-//    → createConnectionWithType:andIdentifier:
-//    → createEndpointWithTransportType:andProtocol:andIdentifier:
-//        andDataOutHandler:forConnectionWithUUID:publishConnection:
-//    → publishConnectionWithUUID:
-//    （配件→手机方向）processIncomingData:forEndpointWithUUID:
-//    （拆除）destroyEndpointWithUUID: / destroyConnectionWithUUID:
+//  调用链与参数全部从 Reloc arm64 反汇编实证（v1.9.23）：
+//    connection = [client createConnectionWithType:(int)0 andIdentifier:(NSString *)identifier]
+//    endpoint   = [client createEndpointWithTransportType:(int)5 andProtocol:(int)4
+//                    andIdentifier:(NSString *)identifier andDataOutHandler:(block)
+//                    forConnectionWithUUID:(id)connection publishConnection:(BOOL)NO]
+//    [client publishConnectionWithUUID:(id)connection]
+//    （配件→手机）[client processIncomingData:(id)data forEndpointWithUUID:(id)endpoint]
+//    （拆除）    destroyEndpointWithUUID:(id)endpoint / destroyConnectionWithUUID:(id)connection
 //
-//  传输类型 socketpair：创建一对 AF_UNIX 流套接字，一端交给
-//  CoreAccessories 当作配件硬件链路，另一端由本类持有当作配件侧。
+//  ABI 校验（Reloc 的 HasSignature）：CoreAccessories 声明的类型编码必须为
+//    createConnection:  ret @  args i,@        ← transportType 是 int，不是字符串！
+//    createEndpoint:    ret @  args i,i,@,@?,@,B
+//    其余：             ret B  args @ / @,@
+//
+//  数据流向（与 Reloc 完全一致的 socketpair 回环桥）：
+//    配件→手机：write(ours) → theirs 可读 → 读循环 → processIncomingData: 注入 CA
+//    手机→配件：CA 调 dataOutHandler → write(theirs) → ours 可读 → IAP2Link 读
+//    探测：发布后向 ours 写 6 字节 [55 FF 02 00 EE 10]，期待经 CA 回环原样读回
+//    （Reloc 同款 detection 确认，1.5s 超时，最多重试 3 次）。
 
 #import "NCVirtualTransport.h"
 #import <dlfcn.h>
@@ -21,6 +29,7 @@
 #import <objc/message.h>
 #import <sys/socket.h>
 #import <sys/un.h>
+#import <sys/time.h>
 #import <poll.h>
 #import <unistd.h>
 #import <errno.h>
@@ -28,10 +37,13 @@
 
 NSString * const NCVirtualErrorDomain = @"com.nightcat.virtual";
 
-// 可调参数：与真机行为对齐时只改这里。
-static NSString * const NCTransportType   = @"socketpair";
-static NSString * const NCTransportProto  = @"iap2";
-static NSString * const NCEndpointIdentifier = @"com.nightcat.virtual.gps";
+// 可调参数（与 Reloc 反汇编值一致；联调对齐时只改这里）。
+static const int NCConnectionType          = 0;      // createConnectionWithType（int！）
+static const int NCEndpointTransportType   = 5;      // createEndpointWithTransportType（int！）
+static const int NCEndpointProtocol        = 4;      // andProtocol（int！）
+static NSString * const NCEndpointPrefix   = @"com.nightcat.virtual.";
+// Reloc 发布后用于回环探测的 6 字节链路包（CoreAccessories 原样回显）。
+static const uint8_t NCEchoPacket[6] = {0x55, 0xFF, 0x02, 0x00, 0xEE, 0x10};
 
 #pragma mark - NCStreamSocket
 
@@ -125,6 +137,36 @@ static NSString * const NCEndpointIdentifier = @"com.nightcat.virtual.gps";
     return out;
 }
 
+/// 读当前可用的全部数据（流语义：有多少读多少，不凑满；超时无数据返回 nil）。
+- (nullable NSData *)readAvailableMaxLength:(NSUInteger)maxLength timeout:(NSTimeInterval)timeout timedOut:(bool *)timedOut error:(NSError * _Nullable * _Nullable)error {
+    NSMutableData *out = [NSMutableData data];
+    uint8_t stack[8192];
+    __block BOOL timed = NO, failed = NO;
+    dispatch_sync(_queue, ^{
+        if (self->_fd < 0) { failed = YES; return; }
+        struct pollfd pfd = { .fd = self->_fd, .events = POLLIN };
+        int pr = poll(&pfd, 1, (int)(timeout * 1000));
+        if (pr < 0 && errno == EINTR) pr = poll(&pfd, 1, (int)(timeout * 1000));
+        if (pr <= 0) { timed = YES; return; }
+        while (out.length < maxLength) {
+            ssize_t n = read(self->_fd, stack, sizeof(stack));
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) { failed = YES; return; }   // 对端关闭
+            [out appendBytes:stack length:(NSUInteger)n];
+            struct pollfd again = { .fd = self->_fd, .events = POLLIN };
+            if (poll(&again, 1, 0) <= 0) break;     // 暂无更多数据
+        }
+    });
+    if (timedOut) *timedOut = timed;
+    if (error) *error = failed
+        ? [NSError errorWithDomain:NCVirtualErrorDomain code:-5
+                          userInfo:@{NSLocalizedDescriptionKey:@"peer closed local stream"}]
+        : nil;
+    if (failed) return nil;
+    if (timed && out.length == 0) return nil;
+    return out;
+}
+
 @end
 
 #pragma mark - NCVirtualTransport
@@ -136,16 +178,17 @@ static NSString * const NCEndpointIdentifier = @"com.nightcat.virtual.gps";
 @property(nonatomic, copy) NSString * _Nullable lastDiagnostic;
 @property(nonatomic, copy) NCVirtualEventHandler handler;
 @property(nonatomic, assign) void *client;          // ACCTransportClient 实例
-@property(nonatomic, assign) id connection;         // 连接对象
+@property(nonatomic, strong) id connection;         // createConnection 返回的对象
+@property(nonatomic, strong) id endpoint;           // createEndpoint 返回的对象
 @property(nonatomic, assign) void *handle;          // dlopen 句柄
 @property(nonatomic, strong) dispatch_queue_t eventQueue;
-@property(nonatomic, assign) int deviceFD;          // 交给 CoreAccessories 的那端
+@property(nonatomic, assign) int deviceFD;          // theirs：读循环 ↔ processIncomingData
+@property(nonatomic, strong) dispatch_queue_t deviceQueue;
+@property(nonatomic, assign) int probeFD;           // ours：探测期临时持有，之后交 NCStreamSocket
 @end
 
-@implementation NCVirtualTransport
-
-static NSString *NCDiag(NSString *key, NSString *detail) {
-    return detail ? [NSString stringWithFormat:@"%@: %@", key, detail] : key;
+@implementation NCVirtualTransport {
+    volatile BOOL _closed;
 }
 
 - (nullable instancetype)initWithEventHandler:(NCVirtualEventHandler)handler error:(NSError * _Nullable * _Nullable)error {
@@ -153,6 +196,8 @@ static NSString *NCDiag(NSString *key, NSString *detail) {
     _handler = [handler copy];
     _eventQueue = dispatch_queue_create("com.nightcat.virtual.events", DISPATCH_QUEUE_SERIAL);
     _deviceFD = -1;
+    _probeFD = -1;
+    _deviceQueue = dispatch_queue_create("com.nightcat.virtual.device", DISPATCH_QUEUE_SERIAL);
 
     NSError *err = [self setUpCoreAccessories];
     if (err) {
@@ -167,9 +212,37 @@ static NSString *NCDiag(NSString *key, NSString *detail) {
     return [[self alloc] initWithEventHandler:handler error:error];
 }
 
-- (void)emit:(NCVirtualEvent)event detail:(NSString * _Nullable)detail data:(NSData * _Nullable)data {    NCVirtualEventHandler h = _handler;
+- (void)emit:(NCVirtualEvent)event detail:(NSString * _Nullable)detail data:(NSData * _Nullable)data {
+    NCVirtualEventHandler h = _handler;
     if (!h) return;
     dispatch_async(_eventQueue, ^{ h(event, detail, data); });
+}
+
+// 校验 CoreAccessories 声明的方法签名（对应 Reloc 的 HasSignature / incompatible_abi）。
+// 返回 nil 表示匹配；否则返回含期望/实际编码的诊断描述。
+- (nullable NSString *)signatureMismatch:(id)client sel:(NSString *)selName
+                               expectRet:(NSString *)ret expectArgs:(NSArray<NSString *> *)args {
+    SEL sel = NSSelectorFromString(selName);
+    if (![client respondsToSelector:sel]) {
+        return [NSString stringWithFormat:@"%@ missing", selName];
+    }
+    NSMethodSignature *sig = [client methodSignatureForSelector:sel];
+    if (!sig) return [NSString stringWithFormat:@"%@ no signature", selName];
+    if (strncmp(sig.methodReturnType, ret.UTF8String, strlen(ret.UTF8String)) != 0) {
+        return [NSString stringWithFormat:@"%@ ret!=%@(%s)", selName, ret, sig.methodReturnType];
+    }
+    if ((NSUInteger)sig.numberOfArguments != args.count + 2) {
+        return [NSString stringWithFormat:@"%@ argc%lu!=%lu", selName,
+                (unsigned long)sig.numberOfArguments, (unsigned long)args.count + 2];
+    }
+    for (NSUInteger i = 0; i < args.count; i++) {
+        const char *want = args[i].UTF8String;
+        const char *got = [sig getArgumentTypeAtIndex:i + 2];
+        if (strncmp(want, got, strlen(want)) != 0) {
+            return [NSString stringWithFormat:@"%@ arg%lu!=%@(%s)", selName, (unsigned long)i, want, got];
+        }
+    }
+    return nil;
 }
 
 // dlopen CoreAccessories 并解析 ACCTransportClient；失败逐级报诊断。
@@ -192,7 +265,26 @@ static NSString *NCDiag(NSString *key, NSString *detail) {
                                         userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.no_client(instance)"}];
     _client = (__bridge void *)client;
 
-    // socketpair：一端给 CoreAccessories（当作配件硬件），一端自己持有
+    // ABI 校验（Reloc 的 HasSignature 流程；v1.9.23 起参数必须按 int 传）
+    NSString *bad = [self signatureMismatch:client sel:@"createConnectionWithType:andIdentifier:"
+                                  expectRet:@"@" expectArgs:@[@"i", @"@"]];
+    if (!bad) bad = [self signatureMismatch:client sel:@"createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:"
+                                  expectRet:@"@" expectArgs:@[@"i", @"i", @"@", @"@?", @"@", @"B"]];
+    if (!bad) bad = [self signatureMismatch:client sel:@"publishConnectionWithUUID:"
+                                  expectRet:@"B" expectArgs:@[@"@"]];
+    if (!bad) bad = [self signatureMismatch:client sel:@"processIncomingData:forEndpointWithUUID:"
+                                  expectRet:@"B" expectArgs:@[@"@", @"@"]];
+    if (!bad) bad = [self signatureMismatch:client sel:@"destroyEndpointWithUUID:"
+                                  expectRet:@"B" expectArgs:@[@"@"]];
+    if (!bad) bad = [self signatureMismatch:client sel:@"destroyConnectionWithUUID:"
+                                  expectRet:@"B" expectArgs:@[@"@"]];
+    if (bad) {
+        _lastDiagnostic = bad;
+        return [NSError errorWithDomain:NCVirtualErrorDomain code:11
+                               userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"error.virtual.incompatible_abi(%@)", bad]}];
+    }
+
+    // socketpair：ours = 配件侧（IAP2Link 用），theirs = 读循环桥接 processIncomingData
     int fds[2];
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
         return [NSError errorWithDomain:NCVirtualErrorDomain code:4
@@ -200,86 +292,198 @@ static NSString *NCDiag(NSString *key, NSString *detail) {
     }
     int ours = fds[0], theirs = fds[1];
     _deviceFD = theirs;
+    _probeFD = ours;
 
-    NSString *uuid = [[NSUUID UUID] UUIDString];
-    NSString *endpointUUID = [[NSUUID UUID] UUIDString];
+    // 与 Reloc 一致的 socket 调优
+    int bufSize = 0x10000;                       // 64KB
+    struct timeval sndTimeo = { .tv_sec = 2, .tv_usec = 0 };
+    int nosigpipe = 1;
+    setsockopt(theirs, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, sizeof(nosigpipe));
+    setsockopt(theirs, SOL_SOCKET, SO_SNDTIMEO, &sndTimeo, sizeof(sndTimeo));
+    setsockopt(theirs, SOL_SOCKET, SO_SNDBUF, &bufSize, sizeof(bufSize));
+    setsockopt(theirs, SOL_SOCKET, SO_RCVBUF, &bufSize, sizeof(bufSize));
+    setsockopt(ours,   SOL_SOCKET, SO_SNDBUF, &bufSize, sizeof(bufSize));
+    setsockopt(ours,   SOL_SOCKET, SO_RCVBUF, &bufSize, sizeof(bufSize));
 
-    // createConnectionWithType:andIdentifier:
-    SEL createConn = NSSelectorFromString(@"createConnectionWithType:andIdentifier:");
-    if (![client respondsToSelector:createConn]) {
-        close(theirs); close(ours);
-        return [NSError errorWithDomain:NCVirtualErrorDomain code:5
-                               userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.create_conn(missing selector)"}];
-    }
+    NSString *identifier = [NCEndpointPrefix stringByAppendingString:[[NSUUID UUID] UUIDString]];
+
+    // dataOutHandler：CoreAccessories → 配件方向的数据写入 theirs fd，
+    // 数据落到 ours 由 IAP2Link 的读循环消费（与 Reloc 的 receiveData: 一致）。
     __weak typeof(self) wself = self;
-    // createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:
-    SEL createEndpoint = NSSelectorFromString(@"createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:");
-    if (![client respondsToSelector:createEndpoint]) {
-        close(theirs); close(ours);
-        return [NSError errorWithDomain:NCVirtualErrorDomain code:7
-                               userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.create_endpoint(missing selector)"}];
-    }
+    void (^dataOutHandler)(NSData *, NSString *) = ^(NSData *data, NSString *endpointUUIDIn) {
+        __strong typeof(wself) sself = wself;
+        if (!sself || sself->_closed || data.length == 0) return;
+        dispatch_async(sself->_deviceQueue, ^{
+            __strong typeof(wself) s2 = wself;
+            if (!s2 || s2->_closed || s2->_deviceFD < 0) return;
+            const uint8_t *bytes = data.bytes;
+            NSUInteger remaining = data.length;
+            while (remaining > 0) {
+                ssize_t n = write(s2->_deviceFD, bytes, remaining);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) break;
+                bytes += n; remaining -= (NSUInteger)n;
+            }
+        });
+    };
 
-    id connection = ((id(*)(id, SEL, NSString *, NSString *))objc_msgSend)
-        (client, createConn, NCTransportType, uuid);
+    SEL createConn = NSSelectorFromString(@"createConnectionWithType:andIdentifier:");
+    SEL createEndpoint = NSSelectorFromString(@"createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:");
+
+    // createConnectionWithType:(int)0 andIdentifier:(NSString *)identifier
+    id connection = ((id(*)(id, SEL, int, NSString *))objc_msgSend)
+        (client, createConn, NCConnectionType, identifier);
     if (!connection) {
         close(theirs); close(ours);
+        _deviceFD = -1; _probeFD = -1;
         return [NSError errorWithDomain:NCVirtualErrorDomain code:6
                                userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.create_conn(nil)"}];
     }
     _connection = connection;
-    _connectionUUID = uuid;
 
-    __weak id weakConn = connection;
-    void (^dataOutHandler)(NSData *, NSString *) = ^(NSData *data, NSString *endpointUUIDIn) {
-        // iPhone → 配件方向的数据
-        __strong typeof(wself) sself = wself;
-        if (!sself) return;
-        [sself emit:NCVirtualEventIncoming detail:endpointUUIDIn ?: @"" data:data];
-    };
-
-    id endpoint = ((id(*)(id, SEL, NSString *, NSString *, NSString *, id, NSString *, BOOL))objc_msgSend)
+    id endpoint = ((id(*)(id, SEL, int, int, NSString *, id, id, BOOL))objc_msgSend)
         (client, createEndpoint,
-         NCTransportType,          // transportType
-         NCTransportProto,         // protocol
-         NCEndpointIdentifier,     // identifier
+         NCEndpointTransportType,  // transportType（int 5）
+         NCEndpointProtocol,       // protocol（int 4）
+         identifier,               // identifier
          dataOutHandler,           // andDataOutHandler
-         endpointUUID,             // forConnectionWithUUID
-         YES);                     // publishConnection
+         connection,               // forConnectionWithUUID（connection 对象！不是 UUID 字符串）
+         NO);                      // publishConnection:NO，之后单独 publish
     if (!endpoint) {
+        close(theirs); close(ours);
+        _deviceFD = -1; _probeFD = -1;
         return [NSError errorWithDomain:NCVirtualErrorDomain code:8
                                userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.create_endpoint(nil)"}];
     }
-    _endpointUUID = endpointUUID;
+    _endpoint = endpoint;
+    _connectionUUID = identifier;
+    _endpointUUID = identifier;
 
-    // publishConnectionWithUUID:
+    // publishConnectionWithUUID:(id)connection
     SEL publish = NSSelectorFromString(@"publishConnectionWithUUID:");
-    if ([client respondsToSelector:publish]) {
-        ((BOOL(*)(id, SEL, NSString *))objc_msgSend)(client, publish, uuid);
+    if (![client respondsToSelector:publish] ||
+        !((BOOL(*)(id, SEL, id))objc_msgSend)(client, publish, connection)) {
+        _lastDiagnostic = @"publish_connection_rejected";
     }
 
-    // 配件侧 socket
+    // 读循环：theirs fd → processIncomingData: 注入 CoreAccessories（配件→手机桥）
+    [self startDeviceReadLoop];
+
+    // 回环探测（Reloc 的 detection）：6 字节包经 CA 原样回来才算连通
+    NSError *detectErr = [self runEchoDetection];
+    if (detectErr) {
+        [self close];
+        return detectErr;
+    }
+
+    // 探测完成后把 ours 交给 NCStreamSocket（所有权移交）
     NSError *sockErr = nil;
-    NCStreamSocket *sock = [[NCStreamSocket alloc] initWithFileDescriptor:ours error:&sockErr];
-    if (!sock) { _lastDiagnostic = sockErr.localizedDescription; return sockErr; }
+    NCStreamSocket *sock = [[NCStreamSocket alloc] initWithFileDescriptor:_probeFD error:&sockErr];
+    if (!sock) {
+        [self close];
+        return sockErr ?: [NSError errorWithDomain:NCVirtualErrorDomain code:-1
+                                          userInfo:@{NSLocalizedDescriptionKey:@"socket init failed"}];
+    }
+    _probeFD = -1;   // 所有权已移交，避免 close 时重复关闭
     _socket = sock;
 
-    [self emit:NCVirtualEventConnected detail:endpointUUID data:nil];
+    [self emit:NCVirtualEventConnected detail:identifier data:nil];
     return nil;
 }
 
-/// 配件 → iPhone 方向：经由 CoreAccessories 端点送入系统。
+// theirs fd 读循环：配件→手机方向数据注入 CoreAccessories。
+- (void)startDeviceReadLoop {
+    __weak typeof(self) wself = self;
+    dispatch_async(_deviceQueue, ^{
+        __strong typeof(wself) sself = wself;
+        if (!sself) return;
+        int fd = sself->_deviceFD;
+        if (fd < 0) return;
+        uint8_t buf[8192];
+        while (!sself->_closed) {
+            struct pollfd pfd = { .fd = fd, .events = POLLIN };
+            int pr = poll(&pfd, 1, 500);
+            if (sself->_closed) break;
+            if (pr <= 0) continue;
+            ssize_t n = read(fd, buf, sizeof(buf));
+            if (n <= 0) break;
+            NSData *data = [NSData dataWithBytes:buf length:(NSUInteger)n];
+            id client = (__bridge id)sself->_client;
+            id endpoint = sself->_endpoint;
+            SEL inject = NSSelectorFromString(@"processIncomingData:forEndpointWithUUID:");
+            if (client && endpoint && [client respondsToSelector:inject]) {
+                ((BOOL(*)(id, SEL, NSData *, id))objc_msgSend)(client, inject, data, endpoint);
+            } else {
+                sself->_lastDiagnostic = @"virtual_accessory_input_rejected";
+            }
+        }
+    });
+}
+
+// 回环探测：向 ours 写 6 字节，经 CA 原样读回（与 Reloc 一致，1.5s 超时 ×3）。
+- (nullable NSError *)runEchoDetection {
+    int fd = _probeFD;
+    if (fd < 0) {
+        return [NSError errorWithDomain:NCVirtualErrorDomain code:12
+                               userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.no_probe_fd"}];
+    }
+    NSData *packet = [NSData dataWithBytes:NCEchoPacket length:6];
+    BOOL ok = NO;
+    for (int attempt = 0; attempt < 3 && !ok; attempt++) {
+        // 写 6 字节
+        ssize_t sent = 0;
+        while (sent < (ssize_t)packet.length) {
+            ssize_t n = write(fd, (const uint8_t *)packet.bytes + sent, packet.length - (NSUInteger)sent);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            sent += n;
+        }
+        if (sent != (ssize_t)packet.length) break;
+        // 读：期待原样 6 字节回环
+        uint8_t echo[6];
+        NSUInteger got = 0;
+        BOOL timed = NO;
+        while (got < 6 && !timed) {
+            struct pollfd pfd = { .fd = fd, .events = POLLIN };
+            int pr = poll(&pfd, 1, 1500);
+            if (pr <= 0) { timed = YES; break; }
+            ssize_t n = read(fd, echo + got, 6 - got);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) { timed = YES; break; }
+            got += (NSUInteger)n;
+        }
+        if (got == 6 && memcmp(echo, NCEchoPacket, 6) == 0) {
+            ok = YES;
+        } else if (got > 0) {
+            // 非 echo 数据（CA 提前推来的 iAP2 帧）：作为正常 Incoming 交付
+            NSData *early = [NSData dataWithBytes:echo length:got];
+            [self emit:NCVirtualEventIncoming detail:_endpointUUID data:early];
+        }
+    }
+    if (!ok) {
+        return [NSError errorWithDomain:NCVirtualErrorDomain code:13
+                               userInfo:@{NSLocalizedDescriptionKey:@"error.virtual.no_detection"}];
+    }
+    return nil;
+}
+
+/// 配件 → iPhone 方向发送：写入 ours，读循环从 theirs 读出后注入 CoreAccessories。
 - (BOOL)forwardData:(NSData *)data error:(NSError * _Nullable * _Nullable)error {
-    // 优先走 socketpair（CoreAccessories 从另一端读），
-    // 同时尝试 processIncomingData 注入端点（不同固件走不同路径，双保险）。
+    if (_closed) {
+        if (error) *error = [NSError errorWithDomain:NCVirtualErrorDomain code:9
+                                            userInfo:@{NSLocalizedDescriptionKey:@"transport closed"}];
+        return NO;
+    }
+    // 主路径：写 ours socket（读循环会从 theirs 读出并 processIncomingData 注入）
     NSError *sockErr = nil;
     BOOL sockOK = [_socket writeData:data timeout:2.0 error:&sockErr];
     if (sockOK) { if (error) *error = nil; return YES; }
 
+    // 兜底：直接注入端点（不同固件走不同路径，双保险）
     SEL inject = NSSelectorFromString(@"processIncomingData:forEndpointWithUUID:");
     id client = (__bridge id)_client;
-    if (_endpointUUID && [client respondsToSelector:inject]) {
-        BOOL ok = ((BOOL(*)(id, SEL, NSData *, NSString *))objc_msgSend)(client, inject, data, _endpointUUID);
+    if (_endpoint && [client respondsToSelector:inject]) {
+        BOOL ok = ((BOOL(*)(id, SEL, NSData *, id))objc_msgSend)(client, inject, data, _endpoint);
         if (ok) { if (error) *error = nil; return YES; }
         _lastDiagnostic = @"virtual_accessory_input_rejected";
     } else {
@@ -291,17 +495,20 @@ static NSString *NCDiag(NSString *key, NSString *detail) {
 }
 
 - (void)close {
+    if (_closed) return;
+    _closed = YES;
     id client = (__bridge id)_client;
     SEL destroyEndpoint = NSSelectorFromString(@"destroyEndpointWithUUID:");
     SEL destroyConnection = NSSelectorFromString(@"destroyConnectionWithUUID:");
-    if (_endpointUUID && [client respondsToSelector:destroyEndpoint]) {
-        ((void(*)(id, SEL, NSString *))objc_msgSend)(client, destroyEndpoint, _endpointUUID);
+    if (_endpoint && [client respondsToSelector:destroyEndpoint]) {
+        ((BOOL(*)(id, SEL, id))objc_msgSend)(client, destroyEndpoint, _endpoint);
     }
-    if (_connectionUUID && [client respondsToSelector:destroyConnection]) {
-        ((void(*)(id, SEL, NSString *))objc_msgSend)(client, destroyConnection, _connectionUUID);
+    if (_connection && [client respondsToSelector:destroyConnection]) {
+        ((BOOL(*)(id, SEL, id))objc_msgSend)(client, destroyConnection, _connection);
     }
     [_socket close];
     if (_deviceFD >= 0) { close(_deviceFD); _deviceFD = -1; }
+    if (_probeFD >= 0) { close(_probeFD); _probeFD = -1; }
     [self emit:NCVirtualEventClosed detail:nil data:nil];
 }
 

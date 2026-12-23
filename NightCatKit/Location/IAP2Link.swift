@@ -269,9 +269,10 @@ final class IAP2Link {
             guard let self else { return }
             while self.phase != .idle, !sock.isClosed() {
                 var timedOut = false
+                // 流语义读：有多少读多少（readExactLength 会把短包卡到凑满为止）
                 let data: Data?
                 do {
-                    data = try sock.readExactLength(4096, timeout: 2.0, timedOut: &timedOut)
+                    data = try sock.readAvailableMaxLength(16384, timeout: 2.0, timedOut: &timedOut)
                 } catch {
                     data = nil
                 }

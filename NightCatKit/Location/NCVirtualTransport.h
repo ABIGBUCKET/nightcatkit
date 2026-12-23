@@ -32,6 +32,8 @@ extern NSString * const NCVirtualErrorDomain;
 - (BOOL)writeData:(NSData *)data timeout:(NSTimeInterval)timeout error:(NSError * _Nullable * _Nullable)error;
 /// 精确读取 length 字节；返回 nil 表示超时/关闭（timedOut 有值）。
 - (nullable NSData *)readExactLength:(NSUInteger)length timeout:(NSTimeInterval)timeout timedOut:(bool *)timedOut error:(NSError * _Nullable * _Nullable)error;
+/// 读当前可用的全部数据（流语义：有多少读多少，不凑满；超时无数据返回 nil）。
+- (nullable NSData *)readAvailableMaxLength:(NSUInteger)maxLength timeout:(NSTimeInterval)timeout timedOut:(bool *)timedOut error:(NSError * _Nullable * _Nullable)error;
 - (void)nudge;   // 唤醒阻塞读（shutdown 触发唤醒）
 - (void)close;
 @end
