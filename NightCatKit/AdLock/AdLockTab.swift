@@ -22,6 +22,7 @@ struct AdLockTabView: View {
                 if !store.hits.isEmpty { hitsSection }
                 if !store.hits.isEmpty { bulkSection }
                 advancedSection
+                dnsSection
                 logSection
                 noteSection
             }
@@ -43,6 +44,32 @@ struct AdLockTabView: View {
                        badge: store.busy ? "扫描中" : (store.hits.isEmpty ? "未扫描" : "命中 \(store.hits.count)"),
                        tone: store.busy ? .warn : (store.hits.isEmpty ? .idle : .ok))
         }
+    }
+
+    private var dnsSection: some View {
+        Section {
+            Button {
+                openDNSProfile("https://github.com/ABIGBUCKET/nightcatkit/releases/download/dns-profiles/NightCatKit_AdGuardDNS.mobileconfig")
+            } label: {
+                Label("安装 · 标准版（广告 + 跟踪器）", systemImage: "shield.checkerboard")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button {
+                openDNSProfile("https://github.com/ABIGBUCKET/nightcatkit/releases/download/dns-profiles/NightCatKit_AdGuardDNS_Family.mobileconfig")
+            } label: {
+                Label("安装 · 加强版（+ 恶意网站 + 成人内容）", systemImage: "shield.lefthalf.filled")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Text("全局加密 DNS（DoH）在 DNS 层拦广告请求，覆盖信息流/开屏/服务端下发的广告，无需常驻后台、零耗电。点按钮会跳到 Safari 下载描述文件，再到「设置 → 已下载描述文件」安装。卸载：设置 → 通用 → VPN 与设备管理 → 删除「夜猫工具箱 · 广告拦截 DNS」。与上面「本地锁死」配合：DNS 拦网络广告，本地锁死拦本地缓存开屏。")
+                .font(.caption2).foregroundStyle(.secondary)
+        } header: {
+            Label("广告拦截 DNS（网络层，治本）", systemImage: "globe")
+        }
+    }
+
+    private func openDNSProfile(_ urlString: String) {
+        guard let url = URL(string: urlString) else { return }
+        UIApplication.shared.open(url)
     }
 
     private var advancedSection: some View {
