@@ -35,7 +35,7 @@ struct LocationTabView: View {
                 logSection
                 noteSection
             }
-            .navigationTitle("定位")
+            .toolbar(.hidden, for: .navigationBar)
             .alert("收藏当前坐标", isPresented: $showFavoriteNameAlert) {
                 TextField("名称（可留空自动取坐标）", text: $favoriteName)
                 Button("收藏") {

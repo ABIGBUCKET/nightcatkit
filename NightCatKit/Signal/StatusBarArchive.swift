@@ -15,8 +15,9 @@
 //  缺席的条目全部实时透传（主卡/Wi-Fi/电量不动）——GoldenNugget 9.5.1+ 与
 //  Prognosticate-X 硬件研究验证过。
 //
-//  本文件的 hideSecondaryData() 保留自 HideSecond 时代：NOSTATUS 形态
-//  （secondaryCellularEntry = { enabled: true }，其余全缺省 → 整条副卡不渲染）。
+//  隐藏副卡 / 隐藏主卡 = 对应蜂窝槽位写 STStatusBarDataCellularEntry + enabled=false
+//  （类名必须与槽位声明类型一致；写成 STStatusBarDataEntry 会被安全解码丢弃 → 无效）。
+//  机制与 Facet / IPCCWatch 5.1 同源：隐藏只是不显示，不影响信号与通话。
 
 import Foundation
 
@@ -149,14 +150,39 @@ enum StatusBarArchive {
             return add(.dict(pairs))
         }
 
-        func addHiddenSecondary(name: String?) -> Int {
-            var pairs: [(String, BPValue)] = [("enabled", .bool(false))]
+        /// 隐藏蜂窝条目：必须是 **STStatusBarDataCellularEntry**（与
+        /// secondaryCellularEntry / cellularEntry 槽位声明的类型一致）+
+        /// enabled=false。早期版本写成 STStatusBarDataEntry，与槽位类型
+        /// 不匹配，SpringBoard 安全解码直接丢成 nil → 缺席透传 → 隐藏无效。
+        /// 名称字段（string / crossfadeString）照 IPCCWatch 的做法带上，
+        /// 其余数值字段全部归零。
+        func addHiddenCellular(name: String?) -> Int {
+            let textRef: BPValue
             if let name, !name.isEmpty {
-                let idx = add(.string(String(name.prefix(64))))
-                pairs.append(("crossfadeString", .uid(idx)))
-                pairs.append(("string", .uid(idx)))
+                textRef = .uid(add(.string(String(name.prefix(64)))))
+            } else {
+                textRef = .uid(0)
             }
-            pairs.append(("$class", classUID("STStatusBarDataEntry", entryChain)))
+            let pairs: [(String, BPValue)] = [
+                ("badgeString", .uid(0)),
+                ("callForwardingEnabled", .bool(false)),
+                ("crossfadeString", textRef),
+                ("displayRawValue", .int(0)),
+                ("displayValue", .int(0)),
+                ("enabled", .bool(false)),
+                ("isBootstrapCellular", .bool(false)),
+                ("lowDataModeActive", .bool(false)),
+                ("numberSharingState", .int(0)),
+                ("rawValue", .int(0)),
+                ("showsSOSWhenDisabled", .bool(false)),
+                ("sosAvailable", .bool(false)),
+                ("status", .int(0)),
+                ("string", textRef),
+                ("suffixString", .uid(0)),
+                ("type", .int(0)),
+                ("wifiCallingEnabled", .bool(false)),
+                ("$class", classUID("STStatusBarDataCellularEntry", cellularChain)),
+            ]
             return add(.dict(pairs))
         }
 
@@ -248,13 +274,15 @@ enum StatusBarArchive {
         }
 
         let hasPrimaryCellular = (config.carrierOn && !config.carrier.isEmpty) || config.gsmOn
-        if hasPrimaryCellular {
+        if config.hidePrimary {
+            dataPairs.append(("cellularEntry", .uid(addHiddenCellular(name: config.hidePrimaryName))))
+        } else if hasPrimaryCellular {
             let name = config.carrierOn ? config.carrier : nil
             let bars = config.gsmOn ? config.gsmBars : nil
             dataPairs.append(("cellularEntry", .uid(addCellular(name, bars: bars, type: config.cellularType))))
         }
         if config.hideSecondary {
-            dataPairs.append(("secondaryCellularEntry", .uid(addHiddenSecondary(name: config.hideSecondaryName))))
+            dataPairs.append(("secondaryCellularEntry", .uid(addHiddenCellular(name: config.hideSecondaryName))))
         } else if (config.secondaryCarrierOn && !config.secondaryCarrier.isEmpty) || config.secondaryGsmOn {
             let name = config.secondaryCarrierOn ? config.secondaryCarrier : nil
             let bars = config.secondaryGsmOn ? config.secondaryGsmBars : nil
@@ -321,75 +349,13 @@ enum StatusBarArchive {
         return encoded.isEmpty ? nil : encoded
     }
 
-    /// 旧版单功能：隐藏副卡（整份替换，其余条目透传实时数据）。
-    /// - name 非空时写入 string 字段。IPCCWatch 实测路径表明：隐藏条目
-    ///   必须带运营商名（"名称为空时自动用当前副卡名"），纯 NOSTATUS
-    ///   （无名称）在部分机型上被 SpringBoard 视为无效覆盖 → 回退实时。
-    /// - disabled=true 走 enabled=false 的"条目禁用"形态（与美化 hideVPN
-    ///   同款，iOS 27 验证过能让图标消失）。
-    static func hideSecondaryData(disabled: Bool = false, name: String? = nil) -> Data {
-        var objects: [BPValue] = [.string("$null")]
-        func add(_ value: BPValue) -> Int {
-            objects.append(value)
-            return objects.count - 1
-        }
-
-        var classCache: [String: Int] = [:]
-        func classUID(_ name: String, _ chain: [String]) -> BPValue {
-            if let existing = classCache[name] { return .uid(existing) }
-            let idx = add(classDef(name, chain))
-            classCache[name] = idx
-            return .uid(idx)
-        }
-
-        let rootIndex = add(.dict([]))
-        let dataIndex = add(.dict([]))
-
-        // The hide entry: enabled flag + optional carrier name, everything
-        // else omitted. Decoding an omitted key yields nil string / 0
-        // displayValue / 0 status, which SpringBoard renders as "no secondary
-        // cellular item at all".
-        var hidePairs: [(String, BPValue)] = [
-            ("enabled", .bool(!disabled)),
-        ]
-        if let name, !name.isEmpty {
-            let idx = add(.string(String(name.prefix(64))))
-            // 与 addCellular() 对齐：名称同时写 crossfadeString 与 string。
-            // 部分机型只认 crossfadeString 作展示名，只写 string 会导致
-            // 「名称改了不生效」。
-            hidePairs.append(("crossfadeString", .uid(idx)))
-            hidePairs.append(("string", .uid(idx)))
-        }
-        hidePairs.append(("$class", disabled
-            ? classUID("STStatusBarDataEntry", entryChain)
-            : classUID("STStatusBarDataCellularEntry", cellularChain)))
-        let hideEntry = add(.dict(hidePairs))
-
-        objects[dataIndex] = .dict([
-            ("secondaryCellularEntry", .uid(hideEntry)),
-            ("$class", classUID("STStatusBarData", ["STStatusBarData", "NSObject"])),
-        ])
-
-        var rootPairs: [(String, BPValue)] = [
-            ("statusBarData", .uid(dataIndex)),
-        ]
-        rootPairs.append(("suppressedBackgroundActivityIdentifiers",
-                          .uid(add(.dict([
-                            ("$class", classUID("NSSet", ["NSSet", "NSObject"])),
-                            ("NS.objects", .array([])),
-                          ])))))
-        rootPairs.append(("$class", classUID(
-            "_SBSystemStatusStatusBarOverridesArchiveRecord",
-            ["_SBSystemStatusStatusBarOverridesArchiveRecord", "NSObject"])))
-        objects[rootIndex] = .dict(rootPairs)
-
-        let archive = BPValue.dict([
-            ("$archiver", .string("NSKeyedArchiver")),
-            ("$version", .int(100000)),
-            ("$top", .dict([("root", .uid(rootIndex))])),
-            ("$objects", .array(objects)),
-        ])
-        return BinaryPlist.encode(archive)
+    /// 旧版单功能兼容入口：生成「隐藏副卡」档案 —— 与美化编辑器共用同一个构建器，
+    /// 不再单独维护一套形态（旧版两套档案互相覆盖、且类名与槽位不匹配导致隐藏无效）。
+    static func hideSecondaryData(name: String? = nil) -> Data {
+        var c = StatusBarConfig()
+        c.hideSecondary = true
+        c.hideSecondaryName = name ?? ""
+        return data(from: c) ?? Data()
     }
 
     // MARK: - Read-back diagnostics
@@ -432,14 +398,13 @@ enum StatusBarArchive {
         // the archive after respring (normalizing object layout), and hide
         // profiles written by earlier versions differ byte-wise — the byte
         // compare alone would then falsely report "覆盖来自其他工具".
-        let byteIdentical = (data == hideSecondaryData())
         let nostatus = state.entryPresent && state.enabled && state.name == nil
         let disabledShape = state.entryPresent && !state.enabled
-        state.isOurHideProfile = byteIdentical || nostatus || disabledShape
-        if !byteIdentical && state.isOurHideProfile {
+        state.isOurHideProfile = nostatus || disabledShape
+        if state.isOurHideProfile {
             state.note = disabledShape
-                ? "禁用形态 enabled=false，语义判定；档案可能已被系统重排"
-                : "隐藏形态（语义判定，档案可能已被系统重排）"
+                ? "隐藏形态 enabled=false（蜂窝条目，语义判定）"
+                : "旧版 NOSTATUS 形态（语义判定）"
         }
         return state
     }

@@ -23,6 +23,8 @@ struct StatusBarConfig: Equatable, Codable {
     var secondaryGsmBars = 4
     var hideSecondary = false
     var hideSecondaryName = ""
+    var hidePrimary = false
+    var hidePrimaryName = ""
     var wifiOn = false
     var wifiBars = 3
     var breadcrumbOn = false
@@ -54,6 +56,8 @@ struct StatusBarConfig: Equatable, Codable {
         secondaryGsmBars = try c.decodeIfPresent(Int.self, forKey: .secondaryGsmBars) ?? 4
         hideSecondary = try c.decodeIfPresent(Bool.self, forKey: .hideSecondary) ?? false
         hideSecondaryName = try c.decodeIfPresent(String.self, forKey: .hideSecondaryName) ?? ""
+        hidePrimary = try c.decodeIfPresent(Bool.self, forKey: .hidePrimary) ?? false
+        hidePrimaryName = try c.decodeIfPresent(String.self, forKey: .hidePrimaryName) ?? ""
         wifiOn = try c.decodeIfPresent(Bool.self, forKey: .wifiOn) ?? false
         wifiBars = try c.decodeIfPresent(Int.self, forKey: .wifiBars) ?? 3
         breadcrumbOn = try c.decodeIfPresent(Bool.self, forKey: .breadcrumbOn) ?? false
@@ -80,6 +84,6 @@ struct StatusBarConfig: Equatable, Codable {
             || (breadcrumbOn && !breadcrumb.isEmpty)
             || hideVPN || hideLocation || hideRotationLock || hideAlarm
             || hideRingerSilence || hideQuietMode || hideBluetooth
-            || hideSecondary
+            || hideSecondary || hidePrimary
     }
 }

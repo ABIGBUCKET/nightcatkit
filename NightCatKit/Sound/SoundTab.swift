@@ -19,7 +19,7 @@ struct SoundTabView: View {
                 logSection
                 riskSection
             }
-            .navigationTitle("提示音")
+            .toolbar(.hidden, for: .navigationBar)
             .onAppear { target.resolveApp(selectedApp) }
             .onChange(of: selectedApp) { _ in target.reset(); target.resolveApp(selectedApp) }
             .refreshable {

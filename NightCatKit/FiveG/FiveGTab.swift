@@ -39,7 +39,7 @@ struct FiveGTabView: View {
                 logSection
                 noteSection
             }
-            .navigationTitle("5G")
+            .toolbar(.hidden, for: .navigationBar)
             .refreshable { store.refresh(plmn: plmn) }
             .onAppear {
                 store.refresh(plmn: plmn)

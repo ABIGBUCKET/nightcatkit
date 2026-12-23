@@ -261,30 +261,6 @@ final class SecondStore: ObservableObject {
         }
     }
 
-    /// Writes the hide profile. Replaces the whole archive — any previous
-    /// overrides (from Facet / Nugget / other tools) are backed up first.
-    /// `disabled` writes the enabled=false fallback shape instead of NOSTATUS.
-    func hide(disabled: Bool = false, name: String? = nil) throws {
-        try run(disabled ? "hide(disabled)" : "hide") {
-            try ensureBackupDir()
-            // Back up the original archive once (do not overwrite an existing
-            // backup with an already-modified archive).
-            if !fm.fileExists(atPath: StatusBarArchive.backupPath),
-               let original = readFile(StatusBarArchive.path) {
-                try writeFile(StatusBarArchive.backupPath, original, create: true)
-                log.append("[backup] 原档案已备份到 .hidesecond/StatusBarOverrides.archive.orig")
-            }
-            let payload = StatusBarArchive.hideSecondaryData(disabled: disabled, name: name)
-            try writeFile(StatusBarArchive.path, payload, create: true)
-            // 读回校验：确认字节确实落盘（写失败时立刻暴露，不再无声回实时）
-            guard let readback = readFile(StatusBarArchive.path), readback == payload else {
-                throw SecondError.io("写后读校验失败：StatusBarOverrides.archive")
-            }
-            writeState(StateFile(action: disabled ? "hide-disabled" : "hide", date: Date(), name: name))
-            log.append("[write] 副卡隐藏档案已写入并校验（\(payload.count)B，\(disabled ? "disabled 形态" : "NOSTATUS+名称 形态")）")
-        }
-    }
-
     /// 写入完整美化档案（状态栏美化）。整份替换：未开启的条目缺席透传实时数据。
     func applyBeautify(_ config: StatusBarConfig) throws {
         guard config.hasAnyArchiveOverride else {
@@ -305,8 +281,11 @@ final class SecondStore: ObservableObject {
             guard let readback = readFile(StatusBarArchive.path), readback == data else {
                 throw SecondError.io("写后读校验失败：StatusBarOverrides.archive")
             }
-            writeState(StateFile(action: "beautify", date: Date(), name: nil))
-            log.append("[write] 美化档案已写入并校验（\(data.count)B）")
+            let stateName: String? = config.hideSecondary ? config.hideSecondaryName
+                : (config.hidePrimary ? config.hidePrimaryName : nil)
+            let action = config.hideSecondary ? "hide" : (config.hidePrimary ? "hide-primary" : "beautify")
+            writeState(StateFile(action: action, date: Date(), name: stateName))
+            log.append("[write] 美化档案已写入并校验（\(data.count)B\(config.hideSecondary ? "，含隐藏副卡" : "")\(config.hidePrimary ? "，含隐藏主卡" : "")）")
         }
     }
 
@@ -371,11 +350,8 @@ final class SecondStore: ObservableObject {
             if let data = readFile(StatusBarArchive.path) {
                 let parsed = StatusBarArchive.secondaryState(from: data)
                 var shape = "unparseable"
-                if data == StatusBarArchive.hideSecondaryData() { shape = "NOSTATUS(ours)" }
-                else if data == StatusBarArchive.hideSecondaryData(disabled: true) { shape = "DISABLED(ours)" }
-                else if data == StatusBarArchive.hideSecondaryData(name: diagnosticsName) { shape = "NOSTATUS+NAME(ours)" }
-                else if data == StatusBarArchive.hideSecondaryData(disabled: true, name: diagnosticsName) { shape = "DISABLED+NAME(ours)" }
-                else if let p = parsed { shape = "other: entry=\(p.entryPresent) enabled=\(p.enabled) name=\(p.name ?? "-") hideSem=\(p.isOurHideProfile)" }
+                if data == StatusBarArchive.hideSecondaryData(name: diagnosticsName) { shape = "HIDE-SECONDARY(ours, 蜂窝 enabled=false)" }
+                else if let p = parsed { shape = "entry=\(p.entryPresent) enabled=\(p.enabled) name=\(p.name ?? "-") hideSem=\(p.isOurHideProfile) note=\(p.note ?? "-")" }
                 out += "mainShape: \(shape)\n"
                 out += "mainHex0_192: \(data.prefix(192).map { String(format: "%02x", $0) }.joined())\n"
                 out += "mainB64: \(data.base64EncodedString())\n"

@@ -5,12 +5,15 @@
 //  机制与 Facet（GPL-3.0）同源：写 StatusBarOverrides.archive，注销生效。
 
 import SwiftUI
+import CoreTelephony
 
 struct BeautifyView: View {
     @ObservedObject private var store = SecondStore.shared
     @State private var config: StatusBarConfig = loadSaved()
     @State private var busy = false
     @State private var message: String?
+    @State private var detectedPrimary = ""
+    @State private var detectedSecondary = ""
 
     private static let saveKey = "nightcat.statusbar.beautify.v1"
 
@@ -40,6 +43,15 @@ struct BeautifyView: View {
         .navigationTitle("状态栏美化")
         .navigationBarTitleDisplayMode(.inline)
         .disabled(store.busy || busy)
+        .onAppear {
+            detectCarrierNames()
+            if config.hideSecondary, config.hideSecondaryName.isEmpty, !detectedSecondary.isEmpty {
+                config.hideSecondaryName = detectedSecondary
+            }
+            if config.hidePrimary, config.hidePrimaryName.isEmpty, !detectedPrimary.isEmpty {
+                config.hidePrimaryName = detectedPrimary
+            }
+        }
         .alert("提示", isPresented: Binding(
             get: { message != nil },
             set: { if !$0 { message = nil } })) {
@@ -53,13 +65,19 @@ struct BeautifyView: View {
 
     private var primarySection: some View {
         Section("主卡") {
-            Toggle("自定义运营商名", isOn: $config.carrierOn)
-            if config.carrierOn {
-                TextField("运营商名（≤64 字符）", text: $config.carrier)
-            }
-            Toggle("自定义信号条数", isOn: $config.gsmOn)
-            if config.gsmOn {
-                Stepper("信号：\(config.gsmBars) 格", value: $config.gsmBars, in: 0...5)
+            Toggle("隐藏主卡信号（整条不显示，不影响通话）", isOn: $config.hidePrimary)
+            if config.hidePrimary {
+                hideNameField(placeholder: "主卡运营商名（可留空，自动取当前主卡名）",
+                              text: $config.hidePrimaryName, detected: detectedPrimary)
+            } else {
+                Toggle("自定义运营商名", isOn: $config.carrierOn)
+                if config.carrierOn {
+                    TextField("运营商名（≤64 字符）", text: $config.carrier)
+                }
+                Toggle("自定义信号条数", isOn: $config.gsmOn)
+                if config.gsmOn {
+                    Stepper("信号：\(config.gsmBars) 格", value: $config.gsmBars, in: 0...5)
+                }
             }
         }
     }
@@ -67,11 +85,12 @@ struct BeautifyView: View {
     // MARK: 副卡
 
     private var secondarySection: some View {
-        Section("副卡") {
+        Section {
             Toggle("隐藏副卡（整条不显示，含名称/信号格）", isOn: $config.hideSecondary)
             if config.hideSecondary {
-                TextField("隐藏档案运营商名（必填，如：中国联通）", text: $config.hideSecondaryName)
-                Text("隐藏靠写 enabled=false 的副卡条目实现（整条移除）；内部需带一个运营商名给系统认，但界面上不会显示。")
+                hideNameField(placeholder: "副卡运营商名（可留空，自动取当前副卡名）",
+                              text: $config.hideSecondaryName, detected: detectedSecondary)
+                Text("隐藏只隐藏显示，不关卡、不影响信号与通话；写入后需重启手机生效（systemstatusd 会缓存覆盖档案，只注销可能被旧缓存顶回）。")
                     .font(.caption2).foregroundStyle(.secondary)
             } else {
                 Toggle("自定义副卡运营商名", isOn: $config.secondaryCarrierOn)
@@ -81,6 +100,44 @@ struct BeautifyView: View {
                 Toggle("自定义副卡信号条数", isOn: $config.secondaryGsmOn)
                 if config.secondaryGsmOn {
                     Stepper("副卡信号：\(config.secondaryGsmBars) 格", value: $config.secondaryGsmBars, in: 0...5)
+                }
+            }
+        } header: {
+            Text("副卡")
+        } footer: {
+            Text("隐藏与美化写在同一份档案里，一次写入同时生效；隐藏档名称留空时自动填入检测到的当前卡名。")
+        }
+    }
+
+    private func hideNameField(placeholder: String, text: Binding<String>, detected: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField(placeholder, text: text)
+                .autocorrectionDisabled()
+            if !detected.isEmpty {
+                Button("填入当前卡名：\(detected)") {
+                    text.wrappedValue = detected
+                }
+                .font(.footnote)
+                .buttonStyle(.borderless)
+            }
+        }
+    }
+
+    private func detectCarrierNames() {
+        DispatchQueue.global().async {
+            var names: [String] = []
+            let info = CTTelephonyNetworkInfo()
+            if let providers = info.serviceSubscriberCellularProviders {
+                for key in providers.keys.sorted() {
+                    if let n = providers[key]?.carrierName, !n.isEmpty, !names.contains(n) { names.append(n) }
+                }
+            }
+            DispatchQueue.main.async {
+                if names.count >= 2 {
+                    detectedPrimary = names[0]
+                    detectedSecondary = names[1]
+                } else if names.count == 1 {
+                    if detectedPrimary.isEmpty { detectedPrimary = names[0] }
                 }
             }
         }
@@ -145,8 +202,9 @@ struct BeautifyView: View {
 
     private var noteSection: some View {
         NCNoticeSection(title: "须知", items: [
+            "隐藏主卡/副卡与美化合并为同一份档案：隐藏 = 对应蜂窝条目写 enabled=false（类名与槽位一致），只隐藏显示，不影响信号与通话。",
             "写入会整份替换 StatusBarOverrides.archive（原档案自动备份，可在主页面「恢复原生」还原）。未开启的条目全部缺席透传实时数据。",
-            "写入后点主页面「注销」生效。注意：恢复/删除档案后必须重启而不能注销——注销会让 SpringBoard 把 systemstatusd 缓存的旧覆盖写回磁盘（Facet 实测）。",
+            "只改美化项：点主页面「注销」即可预览；开启了隐藏主卡/副卡：请直接重启手机生效（systemstatusd 缓存覆盖档案，只注销可能被旧缓存顶回）。恢复/删除档案后也必须重启，不能只注销。",
             "时间/运营商等文本最长 64 字符；信号条数主卡 0-5、Wi-Fi 0-3；电量 0-100。档案必须为二进制 plist，XML 会被 SpringBoard 把数字归零。"
         ])
     }
@@ -161,7 +219,11 @@ struct BeautifyView: View {
                 try store.applyBeautify(desired)
                 store.refresh()
                 DispatchQueue.main.async {
-                    message = "美化档案已写入。回主页面点「注销」刷新 SpringBoard 生效。"
+                    if desired.hideSecondary || desired.hidePrimary {
+                        message = "档案已写入（含隐藏主卡/副卡）。请直接重启手机生效——只注销可能被 systemstatusd 的旧缓存顶回。"
+                    } else {
+                        message = "美化档案已写入。回主页面点「注销」刷新 SpringBoard 生效。"
+                    }
                 }
             } catch {
                 DispatchQueue.main.async {

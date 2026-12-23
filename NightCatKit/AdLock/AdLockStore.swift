@@ -375,24 +375,36 @@ final class AdLockStore: ObservableObject {
         return out
     }
 
-    /// Erosion 泛匹配浅扫：目录/文件名按 SDK 名表与 token 启发式分类
-    private static func genericWalk(_ dir: String, depth: Int, maxDepth: Int,
+    /// 泛匹配遍历：有界递归（v1.9.15）—— 深度 ≤ maxDepth、每层最多
+    /// `genericWalkMaxEntriesPerDir` 个条目、每容器共享 budget 总预算。
+    /// 既能看到 Library/Caches/xxx/ads 这类深层广告缓存，又不会像无界深递归
+    /// 那样在巨目录（离线包/内置资源）上爆栈或卡死（v1.9.10 实测 com.infzm 崩溃）。
+    /// 已命中广告目录名的目录直接整目录锁死，不再下钻。
+    private static let genericWalkMaxEntriesPerDir = 300
+
+    private static func genericWalk(_ dir: String, depth: Int, maxDepth: Int, budget: inout Int,
                                     _ body: (_ full: String, _ name: String, _ isDir: Bool) -> Void) {
-        guard depth <= maxDepth else { return }
+        guard depth <= maxDepth, budget > 0 else { return }
         Self.trace("GW> d\(depth) \(dir)")
         let entries = listEntries(dir)
         Self.trace("GW< d\(depth) n=\(entries.count)")
+        var seen = 0
         for name in entries {
+            if seen >= genericWalkMaxEntriesPerDir || budget <= 0 { break }
+            seen += 1
             guard !name.hasPrefix(".") else { continue }
             if AdRules.neverTouchNames.contains(name.lowercased()) { continue }
             let full = dir + "/" + name
             var st = stat()
             guard lstat(full, &st) == 0 else { continue }
+            budget -= 1
             Self.trace("GWi d\(depth) \(String(name.prefix(60)))")
             if (st.st_mode & S_IFMT) == S_IFDIR {
+                let matched = AdRules.classifyDirectory(name: name) != nil
                 body(full, name, true)
-                // 参考 LockIPCC：不递归进入子目录，只做浅层(顶层)分类。
-                // 深递归遍历 App 内置/离线包等巨/深目录会崩（实测 com.infzm 的 built-in-release 目录）。
+                if !matched, depth < maxDepth {
+                    genericWalk(full, depth: depth + 1, maxDepth: maxDepth, budget: &budget, body)
+                }
             } else {
                 body(full, name, false)
             }
@@ -496,31 +508,35 @@ final class AdLockStore: ObservableObject {
                           relativePath: entry.relativePath, kind: k, risky: entry.risky))
         }
 
-        // —— 第 2 层：Erosion 泛匹配浅扫 ——
+        // —— 第 2 层：Erosion 泛匹配（v1.9.15：有界递归 + AppGroup 子目录）——
         let maxDepth = kind == "AppGroup" ? AdRules.appGroupScanMaxDepth : AdRules.shallowScanMaxDepth
-        let walkRoots: [String] = kind == "AppGroup"
-            ? [path]
-            : AdRules.shallowScanRoots.map { path + "/" + $0 }
-        Self.trace("SC \(id) genwalk begin")
-        for root in walkRoots {
-            Self.genericWalk(root, depth: 1, maxDepth: maxDepth) { full, name, isDir in
-                let rel = full.hasPrefix(path + "/") ? String(full.dropFirst(path.count + 1)) : name
-                Self.trace("SC rel \(String(rel.prefix(80))) dir=\(isDir)")
-                if isDir {
-                    if let label = AdRules.classifyDirectory(name: name) {
-                        Self.trace("SC dirhit \(String(name.prefix(40)))")
-                        addHit(AdRule(id: "gen-\(id)|\(rel)", label: label,
-                                      relativePath: rel, kind: .directory, risky: false))
-                    }
-                } else if let label = AdRules.classifyConfigFile(name: name) {
-                    Self.trace("SC filehit \(String(name.prefix(40)))")
-                    let ext = (name as NSString).pathExtension.lowercased()
+        var budget = kind == "AppGroup" ? AdRules.appGroupScanBudget : AdRules.appScanBudget
+        let walkRoots: [String] = AdRules.shallowScanRoots.map { path + "/" + $0 }
+        func visit(_ full: String, _ name: String, _ isDir: Bool) {
+            let rel = full.hasPrefix(path + "/") ? String(full.dropFirst(path.count + 1)) : name
+            if isDir {
+                if let label = AdRules.classifyDirectory(name: name) {
+                    Self.trace("SC dirhit \(String(name.prefix(40)))")
                     addHit(AdRule(id: "gen-\(id)|\(rel)", label: label,
-                                  relativePath: rel,
-                                  kind: ext == "json" ? .jsonConfig : .plistConfig,
-                                  risky: false))
+                                  relativePath: rel, kind: .directory, risky: false))
                 }
+            } else if let label = AdRules.classifyConfigFile(name: name) {
+                Self.trace("SC filehit \(String(name.prefix(40)))")
+                let ext = (name as NSString).pathExtension.lowercased()
+                addHit(AdRule(id: "gen-\(id)|\(rel)", label: label,
+                              relativePath: rel,
+                              kind: ext == "json" ? .jsonConfig : .plistConfig,
+                              risky: false))
             }
+        }
+        Self.trace("SC \(id) genwalk begin")
+        if kind == "AppGroup" {
+            // AppGroup 容器根下也常直接放广告缓存（如 group.xxx/AdsCache）→ 只扫顶层
+            Self.genericWalk(path, depth: 1, maxDepth: 1, budget: &budget, visit)
+        }
+        for root in walkRoots {
+            guard budget > 0 else { break }
+            Self.genericWalk(root, depth: 1, maxDepth: maxDepth, budget: &budget, visit)
         }
         Self.trace("SC \(id) genwalk end")
 

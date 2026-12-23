@@ -52,9 +52,13 @@ enum AdRules {
 
     /// 泛匹配浅扫的标准子目录
     static let shallowScanRoots = ["Documents", "Library/Caches", "Library/Application Support", "tmp"]
-    /// 泛匹配最大下探深度（根的直接子项是 depth 1）
+    /// 泛匹配最大下探深度（根的直接子项是 depth 1）。v1.9.15 起真正递归下钻
+    /// （有界：深度 ≤ 3 + 每层条目上限 + 每容器总预算），能看到深层广告缓存。
     static let shallowScanMaxDepth = 3
-    static let appGroupScanMaxDepth = 2
+    static let appGroupScanMaxDepth = 3
+    /// 每个容器允许遍历的条目总数（预算），防止巨目录拖死扫描
+    static let appScanBudget = 3000
+    static let appGroupScanBudget = 2000
 
     // MARK: - 保护名单（照搬 Erosion 并加强）
 
@@ -219,6 +223,147 @@ enum AdRules {
         "xcspalshadcache": "开屏广告缓存 (XCSpalshAdCache)",
     ]
 
+    /// 扩充广告 SDK / 开屏缓存目录名表（v1.9.15）。与上表分开存放、用 `??` 合并查询：
+    /// Swift 字典字面量里出现重复 key 会直接 fatalError（v1.9.10 踩过的坑），拆表最安全。
+    static let adDirectoryNamesExtra: [String: String] = [
+        "buadsdkcache": "穿山甲广告缓存 (BUAdSDK)",
+        "buaddownload": "穿山甲广告素材下载",
+        "csjad": "穿山甲广告 (CSJAd)",
+        "csjsplash": "穿山甲开屏广告 (CSJSplash)",
+        "csjcache": "穿山甲广告缓存 (CSJCache)",
+        "ttadsplash": "穿山甲开屏缓存 (TTAdSplash)",
+        "ttadcache": "穿山甲广告缓存 (TTAdCache)",
+        "pangle": "穿山甲 Pangle",
+        "pangrowth": "穿山甲 Pangle (Pangrowth)",
+        "gromore": "GroMore 聚合广告",
+        "gmadsdk": "GroMore 广告 SDK",
+        "abuadsdk": "聚合广告 SDK (ABUAdSDK)",
+        "budownload": "穿山甲素材下载",
+        "gdtad": "腾讯优量汇 (GDTAd)",
+        "gdtsdk": "腾讯优量汇 SDK",
+        "gdtsplashcache": "优量汇开屏缓存",
+        "gdtimg": "优量汇广告图片缓存",
+        "gdtvideo": "优量汇广告视频缓存",
+        "tad": "腾讯广告 (TAD)",
+        "tadsplash": "腾讯广告开屏缓存",
+        "qqad": "腾讯广告缓存 (QQAd)",
+        "mqqad": "腾讯广告缓存 (MQQAd)",
+        "qad": "腾讯视频 QAD 广告缓存",
+        "qadcache": "腾讯视频 QAD 广告缓存",
+        "baidumobads": "百度百青藤广告 (BaiduMobAds)",
+        "baiduad": "百度广告缓存",
+        "mobads": "百度移动广告 (MobAds)",
+        "bdsplash": "百度开屏广告缓存",
+        "bdadcache": "百度广告缓存",
+        "ksad": "快手广告 (KSAd)",
+        "kssplash": "快手开屏广告缓存",
+        "kuaishouad": "快手广告缓存",
+        "kwad": "快手联盟 (Kwad)",
+        "ksadimage": "快手广告图片缓存",
+        "awemesplash": "抖音开屏缓存 (AwemeSplash)",
+        "douyinad": "抖音广告缓存",
+        "douyinsplash": "抖音开屏广告缓存",
+        "toutiaoad": "今日头条广告缓存",
+        "tanx": "阿里妈妈 Tanx 广告",
+        "tanxadcache": "阿里妈妈 Tanx 广告缓存",
+        "alimamaad": "阿里妈妈广告缓存",
+        "tbadsdk": "淘宝广告 SDK",
+        "taobaoad": "淘宝广告缓存",
+        "alipayad": "支付宝广告缓存",
+        "pddad": "拼多多广告缓存",
+        "pinduoduo_ad": "拼多多广告缓存",
+        "jdadsplash": "京东开屏广告缓存",
+        "jadsplash": "京东直投开屏缓存 (JAD)",
+        "jadsdk": "京东直投广告 SDK",
+        "mtsplashad": "美团开屏广告缓存",
+        "mtsplash": "美团开屏广告缓存",
+        "dpsplash": "大众点评开屏广告缓存",
+        "meituanad": "美团广告缓存",
+        "elemead": "饿了么广告缓存",
+        "iqiyiad": "爱奇艺广告缓存",
+        "qiyiad": "爱奇艺广告缓存",
+        "mgtvad": "芒果 TV 广告缓存",
+        "youkuad": "优酷广告缓存",
+        "youkusplash": "优酷开屏广告缓存",
+        "biliad": "B站广告缓存",
+        "bilisplashad": "B站开屏广告缓存",
+        "cloudmusicad": "网易云音乐广告缓存",
+        "neteasead": "网易广告缓存",
+        "kugouad": "酷狗广告缓存",
+        "kuwoad": "酷我广告缓存",
+        "zhihuad": "知乎广告缓存",
+        "xhsad": "小红书广告缓存",
+        "xinginad": "小红书广告缓存",
+        "weiboad": "微博广告缓存",
+        "wbsplash": "微博开屏缓存",
+        "tiebaad": "贴吧广告缓存",
+        "hupuad": "虎扑广告缓存",
+        "doubanad": "豆瓣广告缓存",
+        "ximalayaad": "喜马拉雅广告缓存",
+        "xmlyad": "喜马拉雅广告缓存",
+        "coolapkad": "酷安广告缓存",
+        "smzdmad": "什么值得买广告缓存",
+        "xunleiad": "迅雷广告缓存",
+        "baidunetdiskad": "百度网盘广告缓存",
+        "applovinmax": "AppLovin MAX 广告缓存",
+        "maxad": "AppLovin MAX 广告缓存",
+        "vunglead": "Vungle 广告缓存",
+        "inmobiad": "InMobi 广告缓存",
+        "ironsourcead": "ironSource 广告缓存",
+        "chartboostad": "Chartboost 广告缓存",
+        "admob": "Google AdMob 缓存",
+        "gadsdk": "Google AdMob SDK",
+        "fyberad": "Fyber 广告缓存",
+        "tapjoyad": "Tapjoy 广告缓存",
+        "mintegralad": "Mintegral 广告缓存",
+        "mtgsdk": "Mintegral SDK (MTG)",
+        "sigmobad": "Sigmob 广告缓存",
+        "beiziadcache": "倍孜广告缓存",
+        "octopusadcache": "章鱼广告缓存",
+        "toponad": "TopOn 广告缓存",
+        "tradplusad": "TradPlus 广告缓存",
+        "anythinkad": "TopOn 广告缓存",
+        "appopenad": "应用开屏广告缓存",
+        "appopenads": "应用开屏广告缓存",
+        "appopenadcache": "应用开屏广告缓存",
+        "opensplash": "开屏广告缓存",
+        "opensplashad": "开屏广告缓存",
+        "splashscreen": "开屏广告缓存",
+        "splashcache": "开屏广告缓存",
+        "splashimagecache": "开屏广告图片缓存",
+        "splashvideocache": "开屏广告视频缓存",
+        "splashresource": "开屏广告资源缓存",
+        "splashadimage": "开屏广告图片缓存",
+        "splashadvideo": "开屏广告视频缓存",
+        "launchadimage": "启动广告图片缓存",
+        "launchadvideo": "启动广告视频缓存",
+        "startupadcache": "启动广告缓存",
+        "bootadcache": "开机广告缓存",
+        "adpreload": "广告预加载缓存",
+        "adpreloadcache": "广告预加载缓存",
+        "adimagecache": "广告图片缓存",
+        "advideocache": "广告视频缓存",
+        "adresourcecache": "广告资源缓存",
+        "admaterial": "广告素材缓存",
+        "admaterials": "广告素材缓存",
+        "adassets": "广告素材缓存",
+        "adconfig": "广告配置缓存",
+        "adconfigs": "广告配置缓存",
+        "adconfigcache": "广告配置缓存",
+        "adbidding": "广告竞价缓存 (AdBidding)",
+        "adbiddingcache": "广告竞价缓存",
+        "adx": "广告交易缓存 (ADX)",
+        "adxcache": "广告交易缓存 (ADX)",
+        "interstitialcache": "插屏广告缓存",
+        "rewardedvideocache": "激励视频广告缓存",
+        "rewardedcache": "激励视频广告缓存",
+        "nativeadcache": "原生广告缓存",
+        "banneradcache": "横幅广告缓存",
+        "feedadcache": "信息流广告缓存",
+        "adfeedcache": "信息流广告缓存",
+        "ad_cache_dir": "广告缓存目录",
+    ]
+
     /// 目录名前缀（SDK 目录常带版本号/随机后缀，用前缀匹配）
     static let adDirectoryPrefixes: [(prefix: String, label: String)] = [
         ("com.csj", "穿山甲广告 SDK (CSJ)"),
@@ -232,6 +377,45 @@ enum AdRules {
         ("beizi", "倍孜广告 (BeiZi)"),
         ("all_ad_gif", "什么值得买广告 GIF 缓存"),
         ("guoguo_guide_ads", "菜鸟引导广告缓存"),
+    ]
+
+    /// 扩充目录名前缀表（v1.9.15）
+    static let adDirectoryPrefixesExtra: [(prefix: String, label: String)] = [
+        ("com.kwad", "快手联盟 (Kwad)"),
+        ("com.kuaishou.ad", "快手广告"),
+        ("com.bytedance.pangle", "穿山甲 Pangle"),
+        ("com.bytedance.ad", "字节广告"),
+        ("com.gdt", "腾讯优量汇 (GDT)"),
+        ("com.qq.ad", "腾讯广告"),
+        ("com.baidu.mobads", "百度百青藤 (MobAds)"),
+        ("com.baidu.ad", "百度广告"),
+        ("com.sigmob", "Sigmob 广告"),
+        ("com.beizi", "倍孜广告 (BeiZi)"),
+        ("com.octopus", "章鱼广告 (Octopus)"),
+        ("com.jadyun", "京东直投 (JADYun)"),
+        ("com.tanx", "阿里妈妈 Tanx"),
+        ("com.alimama", "阿里妈妈广告"),
+        ("com.applovin", "AppLovin 广告"),
+        ("com.google.admob", "Google AdMob"),
+        ("com.unity3d.ads", "Unity Ads"),
+        ("com.ironsource", "ironSource 广告"),
+        ("com.inmobi", "InMobi 广告"),
+        ("com.chartboost", "Chartboost 广告"),
+        ("com.tapjoy", "Tapjoy 广告"),
+        ("com.fyber", "Fyber 广告"),
+        ("com.pangle", "穿山甲 Pangle"),
+        ("gdt_", "腾讯优量汇 (GDT)"),
+        ("csj_", "穿山甲 (CSJ)"),
+        ("ksad_", "快手广告 (KSAd)"),
+        ("pangle_", "穿山甲 Pangle"),
+        ("splash_ad", "开屏广告缓存"),
+        ("splashad", "开屏广告缓存"),
+        ("launch_ad", "启动广告缓存"),
+        ("launchad", "启动广告缓存"),
+        ("app_open_ad", "应用开屏广告缓存"),
+        ("open_ad", "开屏广告缓存"),
+        ("ad_splash", "开屏广告缓存"),
+        ("adsplash", "开屏广告缓存"),
     ]
 
     // MARK: - 泛匹配：单文件广告配置
@@ -265,6 +449,50 @@ enum AdRules {
         ("csj_dynamiclayouttemplate", "穿山甲动态布局模板"),
     ]
 
+    /// 扩充广告配置文件名表（v1.9.15）
+    static let adConfigFileNamesExtra: [String: String] = [
+        "splash_config.json": "开屏广告配置 (JSON)",
+        "splashad_config.json": "开屏广告配置 (JSON)",
+        "splash_ad_config.json": "开屏广告配置 (JSON)",
+        "splashadconfig.plist": "开屏广告配置 (Plist)",
+        "splash_config.plist": "开屏广告配置 (Plist)",
+        "ad_config.json": "广告配置 (JSON)",
+        "adconfig.json": "广告配置 (JSON)",
+        "ad_config.plist": "广告配置 (Plist)",
+        "ad_config_cache.json": "广告配置缓存 (JSON)",
+        "ad_splash_config.json": "开屏广告配置 (JSON)",
+        "launch_config.json": "启动广告配置 (JSON)",
+        "launchad_config.json": "启动广告配置 (JSON)",
+        "launch_ad_config.plist": "启动广告配置 (Plist)",
+        "open_ad.json": "开屏广告配置 (JSON)",
+        "openad.json": "开屏广告配置 (JSON)",
+        "openscreenad.plist": "开屏广告配置 (Plist)",
+        "splash_cache.plist": "开屏广告缓存索引 (Plist)",
+        "splash_ads.plist": "开屏广告配置 (Plist)",
+        "ad_cache.plist": "广告缓存索引 (Plist)",
+        "adcache.plist": "广告缓存索引 (Plist)",
+        "ad_splash_cache.json": "开屏广告缓存 (JSON)",
+        "splashad_cache.json": "开屏广告缓存 (JSON)",
+        "gdt_splash_config.json": "优量汇开屏配置 (JSON)",
+        "csj_splash_config.json": "穿山甲开屏配置 (JSON)",
+        "ks_splash_config.json": "快手开屏配置 (JSON)",
+        "bd_splash_config.json": "百度开屏配置 (JSON)",
+    ]
+
+    /// 扩充广告配置文件名前缀表（v1.9.15）
+    static let adConfigFilePrefixesExtra: [(prefix: String, label: String)] = [
+        ("splash_ad_config", "开屏广告配置"),
+        ("splashad_config", "开屏广告配置"),
+        ("splash_config", "开屏广告配置"),
+        ("splashad_", "开屏广告配置"),
+        ("ad_splash_config", "开屏广告配置"),
+        ("ad_config", "广告配置"),
+        ("adconfig", "广告配置"),
+        ("launch_ad_config", "启动广告配置"),
+        ("launchad_config", "启动广告配置"),
+        ("splash_cache", "开屏广告缓存索引"),
+    ]
+
     static let adConfigPatternExtensions: Set<String> = ["json", "plist"]
 
     // MARK: - per-app 精确路径（bundleID → 候选路径）
@@ -275,7 +503,7 @@ enum AdRules {
         let risky: Bool
     }
 
-    static let perAppPaths: [String: [PerAppPath]] = [
+    static let perAppPathsBase: [String: [PerAppPath]] = [
         "com.sina.weibo": [
             .init(relativePath: "Documents/wb_ad_cache", label: "微博开屏广告缓存", risky: false),
             .init(relativePath: "Library/Caches/wb_ad_cache", label: "微博开屏广告缓存", risky: false),
@@ -421,6 +649,85 @@ enum AdRules {
         ],
     ]
 
+    /// 扩充 per-app 精确路径（v1.9.15）：用户反馈仍有开屏广告的 App 优先补。
+    static let perAppPathsExtra: [String: [PerAppPath]] = [
+        "com.baidu.netdisk": [
+            .init(relativePath: "Library/Caches/BDAdCache", label: "网盘广告缓存", risky: false),
+            .init(relativePath: "Library/Caches/SplashAd", label: "网盘开屏广告", risky: false),
+            .init(relativePath: "Documents/SplashAd", label: "网盘开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "网盘广告缓存", risky: false),
+        ],
+        "com.coolapk.market": [
+            .init(relativePath: "Library/Caches/CoolapkAdCache", label: "酷安广告缓存", risky: false),
+            .init(relativePath: "Library/Caches/SplashAd", label: "酷安开屏广告", risky: false),
+            .init(relativePath: "Documents/SplashAd", label: "酷安开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "酷安广告缓存", risky: false),
+            .init(relativePath: "Library/Caches/LaunchAdCache", label: "酷安启动广告缓存", risky: false),
+        ],
+        "com.youku.iphone": [
+            .init(relativePath: "Library/Caches/SplashAd", label: "优酷开屏广告", risky: false),
+            .init(relativePath: "Documents/SplashAd", label: "优酷开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "优酷广告缓存", risky: false),
+            .init(relativePath: "Library/Caches/YoukuAdCache", label: "优酷广告缓存", risky: false),
+            .init(relativePath: "Library/Caches/TanxAd", label: "优酷 Tanx 广告", risky: false),
+        ],
+        "com.xunlei.mvideo": [
+            .init(relativePath: "Library/Caches/XCSpalshAdCache", label: "迅雷开屏广告缓存", risky: false),
+            .init(relativePath: "Library/Caches/SplashAd", label: "迅雷开屏广告", risky: false),
+            .init(relativePath: "Documents/splash", label: "迅雷开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "迅雷广告缓存", risky: false),
+        ],
+        "com.chinaunicom.mobilebusiness": [
+            .init(relativePath: "Library/Caches/SplashAd", label: "联通开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "联通广告缓存", risky: false),
+            .init(relativePath: "Documents/SplashAd", label: "联通开屏广告", risky: false),
+        ],
+        "com.qiyi.iphone": [
+            .init(relativePath: "Library/Caches/SplashAd", label: "爱奇艺开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "爱奇艺广告缓存", risky: false),
+            .init(relativePath: "Library/Caches/TanxAd", label: "爱奇艺 Tanx 广告", risky: false),
+        ],
+        "com.hunantv.imgo.activity": [
+            .init(relativePath: "Library/Caches/SplashAd", label: "芒果 TV 开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "芒果 TV 广告缓存", risky: false),
+        ],
+        "com.ss.iphone.ugc.Aweme": [
+            .init(relativePath: "Library/Caches/SplashAd", label: "抖音开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "抖音广告缓存", risky: false),
+            .init(relativePath: "Documents/SplashAd", label: "抖音开屏广告", risky: false),
+        ],
+        "com.jiangjia.gif": [
+            .init(relativePath: "Library/Caches/SplashAd", label: "快手开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/KSAdSDK", label: "快手广告 SDK 缓存", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "快手广告缓存", risky: false),
+        ],
+        "com.xunmeng.pinduoduo": [
+            .init(relativePath: "Library/Caches/SplashAd", label: "拼多多开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "拼多多广告缓存", risky: false),
+        ],
+        "com.alipay.iphoneclient": [
+            .init(relativePath: "Library/Caches/SplashAd", label: "支付宝开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "支付宝广告缓存", risky: false),
+        ],
+        "com.xiaojukeji.didi": [
+            .init(relativePath: "Library/Caches/SplashAd", label: "滴滴开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "滴滴广告缓存", risky: false),
+        ],
+        "com.shizhuang.duapp": [
+            .init(relativePath: "Library/Caches/SplashAd", label: "得物开屏广告", risky: false),
+            .init(relativePath: "Library/Caches/AdCache", label: "得物广告缓存", risky: false),
+        ],
+    ]
+
+    /// 合并后的 per-app 精确路径表（基础表优先，扩充表补齐）
+    static let perAppPaths: [String: [PerAppPath]] = {
+        var d = perAppPathsBase
+        for (k, v) in perAppPathsExtra {
+            if d[k] == nil { d[k] = v } else { d[k]?.append(contentsOf: v) }
+        }
+        return d
+    }()
+
     /// 显示名映射（缺省回落 identifier 本身）
     static let perAppDisplayNames: [String: String] = [
         "com.sina.weibo": "微博",
@@ -479,15 +786,27 @@ enum AdRules {
     static func classifyDirectory(name: String) -> String? {
         let lower = name.lowercased()
         if neverTouchNames.contains(lower) { return nil }
-        if let label = adDirectoryNames[lower] { return label }
+        if let label = adDirectoryNames[lower] ?? adDirectoryNamesExtra[lower] { return label }
         for p in adDirectoryPrefixes {
             if lower.hasPrefix(p.prefix) { return "\(p.label) (\(name))" }
         }
+        for p in adDirectoryPrefixesExtra {
+            if lower.hasPrefix(p.prefix) { return "\(p.label) (\(name))" }
+        }
         let tokens = boundaryTokens(name)
-        guard tokens.contains("ad") || tokens.contains("ads") else { return nil }
-        let modifiers: Set<String> = ["sdk", "splash", "launch", "cache", "banner", "interstitial", "mob"]
-        if tokens.contains(where: { modifiers.contains($0) }) {
-            return "广告缓存目录 (\(name))"
+        let adTokens: Set<String> = ["ad", "ads", "advert", "adverts", "advertise", "advertisement", "adv", "advertising"]
+        let hasAd = tokens.contains(where: { adTokens.contains($0) })
+        if hasAd {
+            let modifiers: Set<String> = [
+                "sdk", "splash", "launch", "cache", "banner", "interstitial", "mob", "mobs",
+                "video", "image", "img", "res", "resource", "resources", "preload", "open", "screen",
+                "startup", "boot", "feed", "native", "reward", "rewarded", "promo", "bidding", "bid",
+                "config", "data", "media", "asset", "assets", "material", "materials", "manager", "prefetch",
+                "download", "downloads", "fetch", "premium", "promo", "launchscreen", "boot",
+            ]
+            if tokens.contains(where: { modifiers.contains($0) }) {
+                return "广告缓存目录 (\(name))"
+            }
         }
         return nil
     }
@@ -495,18 +814,27 @@ enum AdRules {
     /// 文件名像开屏/广告配置则返回展示名
     static func classifyConfigFile(name: String) -> String? {
         let lower = name.lowercased()
-        if let label = adConfigFileNames[lower] { return label }
+        if let label = adConfigFileNames[lower] ?? adConfigFileNamesExtra[lower] { return label }
         for p in adConfigFilePrefixes {
+            if lower.hasPrefix(p.prefix) { return "\(p.label) (\(name))" }
+        }
+        for p in adConfigFilePrefixesExtra {
             if lower.hasPrefix(p.prefix) { return "\(p.label) (\(name))" }
         }
         let ext = (lower as NSString).pathExtension
         guard adConfigPatternExtensions.contains(ext) else { return nil }
         let stem = (lower as NSString).deletingPathExtension
         let tokens = boundaryTokens(stem)
-        let hasAd = tokens.contains("ad") || tokens.contains("ads")
-        let hasSplash = tokens.contains("splash") || tokens.contains("launch")
+        let adTokens: Set<String> = ["ad", "ads", "advert", "adverts", "advertise", "advertisement", "adv"]
+        let hasAd = tokens.contains(where: { adTokens.contains($0) })
+        let hasSplash = tokens.contains(where: { ["splash", "launch", "startup", "boot", "openscreen", "open"].contains($0) })
         if hasAd && hasSplash {
             return "开屏广告配置 (\(name))"
+        }
+        // ad + config/cache 组合（如 ad_config.json 已进精确表，这里兜底带前后缀的变体）
+        let hasConfig = tokens.contains(where: { ["config", "cache", "setting", "settings", "preload", "bidding"].contains($0) })
+        if hasAd && hasConfig {
+            return "广告配置 (\(name))"
         }
         return nil
     }

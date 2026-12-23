@@ -25,7 +25,7 @@ struct AdLockTabView: View {
                 logSection
                 noteSection
             }
-            .navigationTitle("去广告")
+            .toolbar(.hidden, for: .navigationBar)
             .alert("锁死全部命中项？", isPresented: $confirmLockAll) {
                 Button("全部锁死", role: .destructive) { store.lockAll() }
                 Button("取消", role: .cancel) {}
@@ -111,6 +111,8 @@ struct AdLockTabView: View {
                         tone: .idle)
             NCStatusRow("命中项", store.hits.isEmpty ? "—" : "\(store.hits.count) 项",
                         tone: store.hits.isEmpty ? .idle : .ok)
+            NCStatusRow("命中 App", store.hits.isEmpty ? "—" : "\(Set(store.hits.map { $0.containerID }).count) 个",
+                        tone: .idle)
             NCStatusRow("已锁死记录", store.lockedCount == 0 ? "无" : "\(store.lockedCount) 项",
                         tone: store.lockedCount == 0 ? .idle : .ok)
             Toggle(isOn: $store.lockRiskyTargets) {
@@ -158,7 +160,7 @@ struct AdLockTabView: View {
             } else if store.busy {
                 Text(store.progressText.isEmpty ? "正在扫描…" : store.progressText)
             } else {
-                Text("扫描会枚举全部 App / AppGroup 数据容器（约 300+ 个），需要一两分钟，请耐心等待。")
+                Text("扫描会枚举全部 App / AppGroup 数据容器（约 300+ 个），并在 Documents / Library/Caches / Application Support / tmp 下有界递归（最多 3 层）匹配广告 SDK 目录与开屏配置，需要一两分钟，请耐心等待。")
             }
         }
     }
@@ -264,6 +266,7 @@ struct AdLockTabView: View {
     private var noteSection: some View {
         NCNoticeSection(title: "须知与风险", items: [
             "锁死原理：清空开屏广告缓存目录并设为只读（目录 0555 / 配置文件 0444），同时写入防重建哨兵文件。广告 SDK 冷启动无缓存可用且无法重新写入，开屏广告即被跳过。",
+            "命中来源：① 按 App 精确规则（微博/知乎/淘宝/京东/百度网盘/酷安/优酷/迅雷…）；② 广告 SDK 目录名表（穿山甲/优量汇/快手/百度/TopOn/Sigmob/倍孜/章鱼… 300+ 词条）+ 名字特征启发式，在 Documents / Library/Caches / Library/Application Support / tmp 及 AppGroup 容器下有界递归（3 层）匹配；③ 开屏广告配置 JSON/Plist（截断 0 字节 + 0444）。",
             "只能拦截写入本地缓存的开屏广告；服务端实时下发或内存直载的开屏无效，可配合代理工具的去广告规则一并拦截。",
             "少数 App 锁死开屏目录会触发启动闪退，这类目标默认只清空不锁（可单独恢复或开启高风险开关）。锁死后目标 App 更新或重装会重建缓存，重扫再锁即可。",
             "机制源自 Erosion（GPL-3.0）的开屏广告缓存锁死模块；本项目同样以 GPL-3.0 发布。"
