@@ -48,6 +48,8 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var nmeaIntervalMs: Double = 1000
     @Published var microJitter = true
     @Published var antiSnapback = true        // 抗回弹（持续补帧）
+    @Published var refreshGuideEnabled = true // 注入/停止后自动拉起画中画浮窗指引
+    @Published var refreshGuideSeconds: Double = 7
 
     // 摇杆状态（Reloc 摇杆融合）：方向 0-360（0=北，顺时针）+ 推进速度 + 是否推杆
     @Published var joystickHeading: Double = 0
@@ -151,6 +153,13 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
                 case .ready:
                     self.phase = .ready
                     self.beginInjection()
+                    // 自动拉起画中画浮窗指引：关定位服务 → 倒计时清缓存 → 重开（对齐 Reloc）
+                    if self.refreshGuideEnabled {
+                        PiPRefreshGuide.shared.begin(purpose: .activate,
+                                                     autoSeconds: Int(self.refreshGuideSeconds))
+                    } else {
+                        LogStore.shared.append("[reloc] 提示：若地图未切换到注入坐标，请点「浮窗指引刷新定位服务」清系统定位缓存")
+                    }
                 case .failed(let e):
                     self.phase = .failed(e)
                     self.teardownTimers()
@@ -178,6 +187,11 @@ final class LocationStore: NSObject, ObservableObject, CLLocationManagerDelegate
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
                 self?.locationManager.stopUpdatingLocation()
             }
+        }
+        // 浮窗指引恢复真实 GPS（关定位服务清外设缓存 → 重开）
+        if refreshGuideEnabled {
+            PiPRefreshGuide.shared.begin(purpose: .restore,
+                                         autoSeconds: Int(refreshGuideSeconds))
         }
     }
 
