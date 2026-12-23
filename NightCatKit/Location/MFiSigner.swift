@@ -144,11 +144,11 @@ final class MFiSigner {
     /// BIT STRING 藏在 tbs → SPKI SEQ 里，所以扫两层。匹配：66B、unused=0、
     /// 首字节 0x04（00 + 04||X||Y = 66）。
     static func publicKeyPoint(fromCertificate cert: Data) throws -> Data {
+        // cert = leafCertificate 的输出 = Certificate SEQ 的「内容」（tbs + sigAlg + sigValue）。
+        // 第一个元素就是 tbsCertificate SEQ 的内容；BIT STRING 在 tbs → SPKI SEQ 里。
         var top = DERReader(cert)
-        var certSeq = try top.readElement()     // Certificate 内容
-        var outer = DERReader(certSeq)
-        let tbs = try outer.readElement()       // tbsCertificate 内容
-        let bytes = [UInt8](tbs)
+        let tbsData = try top.readElement()     // tbsCertificate SEQ 的内容
+        let bytes = [UInt8](tbsData)
 
         func readLen(_ i: inout Int) -> Int? {
             guard i < bytes.count else { return nil }
