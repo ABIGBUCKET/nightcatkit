@@ -137,10 +137,25 @@ struct AdLockTabView: View {
         }
     }
 
+    private var riskyHits: [AdHit] { store.hits.filter { $0.rule.risky } }
+    private var normalHits: [AdHit] { store.hits.filter { !$0.rule.risky } }
+
     private var hitsSection: some View {
-        Section("命中列表（\(store.hits.count)）") {
-            ForEach(store.hits) { hit in
-                hitRow(hit)
+        Group {
+            if !riskyHits.isEmpty {
+                Section {
+                    ForEach(riskyHits) { hit in hitRow(hit) }
+                } header: {
+                    Label("高风险 \(riskyHits.count) 项 · 锁死可能致目标 App 闪退", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                } footer: {
+                    Text("以上目标已知锁死会让对应 App 启动闪退，默认只「清空（不锁）」。决定要锁时，再点该项的「清空并锁死」，或在「状态」里开「允许锁死高风险目标」一次性放行。")
+                }
+            }
+            if !normalHits.isEmpty {
+                Section("命中列表（\(normalHits.count)）") {
+                    ForEach(normalHits) { hit in hitRow(hit) }
+                }
             }
         }
     }
