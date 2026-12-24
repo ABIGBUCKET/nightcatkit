@@ -1,77 +1,187 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 //  IAP2Link.swift
-//  iAP2 链路状态机（对应 Reloc 的 IAP2Link.swift）：
-//  控制/数据会话协商（SYN→SYNACK→ACK）→ Identify → MFi 认证（挑战签名）
-//  → 定位包发送（NMEA 帧）。
+//  1:1 精确移植 Reloc 的 IAP2 链路（帧格式 / 握手 / 会话状态机 / 收发语义）。
 //
-//  ⚠️ 字节级参数以 Apple 公开 iAP2 规范 + Reloc 二进制字符串交叉验证实现；
-//  消息 ID / 参数 ID 全部集中在 IAP2Const，真机联调时只需调这一块。
+//  帧格式（与 Reloc RLIAP2Packet 完全一致）：
+//    0..1  FF 5A
+//    2..3  length 大端16 = 9 + payload.count + (payload.count>0 ? 1 : 0)
+//    4     flags
+//    5     sequence (UInt8)
+//    6     acknowledgement (UInt8)
+//    7     session (UInt8)
+//    8     header checksum = 0 - sum(bytes[0..8])
+//    9..   payload + (payload.count>0 ? payload checksum : 无)
 
 import Foundation
 import CoreLocation
 
-// MARK: - 协议常量（联调调参区）
-
-enum IAP2Const {
-    // 消息 ID（iAP2 公开规范）
-    static let msgIdentify: UInt16        = 0x0001
-    static let msgVerifyAuth: UInt16      = 0x0005
-    static let msgLocationPacket: UInt16  = 0x8000
-
-    // Identify 参数 ID
-    static let paramName: UInt16          = 0x000B
-    static let paramModel: UInt16         = 0x000C
-    static let paramManufacturer: UInt16  = 0x000D
-    static let paramSerialNumber: UInt16  = 0x000E
-    static let paramMaxPayload: UInt16    = 0x000F
-    static let paramFirmwareVersion: UInt16 = 0x0010
-    static let paramHardwareVersion: UInt16 = 0x0011
-    static let paramProtocols: UInt16     = 0x0013
-
-    // 认证参数 ID
-    static let paramAuthCert: UInt16      = 0x000A
-    static let paramAuthChallenge: UInt16 = 0x000B
-    static let paramAuthResponse: UInt16  = 0x000C
-
-    // 链路参数（SYN 携带）
-    static let paramLinkVersion: UInt16   = 0x0000
-    static let paramSupportedPayload: UInt16 = 0x0004
-
-    static let accessoryName = "NightCat GPS"
-    static let accessoryModel = "NC-GPS-1"
-    static let accessoryManufacturer = "NightCat"
-    static let controlSession: UInt8 = 0
-    static let dataSession: UInt8 = 1
-    static let maxPayload: UInt16 = 16384
+enum NCIAP2Error: Error, LocalizedError {
+    case link(String)
+    case reset
+    var errorDescription: String? {
+        switch self {
+        case .link(let s): return s
+        case .reset: return "Peer reset the iAP2 link (RST)"
+        }
+    }
 }
 
-// MARK: - 链路
+struct RLIAP2Packet {
+    var flags: UInt8 = 0
+    var sequence: UInt8 = 0
+    var acknowledgement: UInt8 = 0
+    var session: UInt8 = 0
+    var payload: Data = Data()
 
-/// iAP2 链路：持有虚拟传输、维护会话序号、收发与包分发。
-final class IAP2Link {
-    enum Phase: Equatable {
-        case idle
-        case connecting          // 发布虚拟配件
-        case transportReady      // 传输就绪
-        case handshaking         // SYN/SYNACK
-        case linkUp              // 控制会话就绪
-        case identifying         // Identify 已发送
-        case authenticating      // 认证进行中
-        case ready               // 定位流可用
-        case failed(String)
+    static let syn: UInt8 = 0x80
+    static let ack: UInt8 = 0x40
+    static let rst: UInt8 = 0x10
+
+    static func checksum(_ bytes: [UInt8]) -> UInt8 {
+        var sum: UInt8 = 0
+        for b in bytes { sum &+= b }
+        return 0 &- sum
     }
 
-    private let queue = DispatchQueue(label: "com.nightcat.iap2.link", qos: .userInitiated)
+    func encode() -> Data {
+        var out = Data([0xFF, 0x5A])
+        let length = UInt16(9 + payload.count + (payload.isEmpty ? 0 : 1))
+        out.append(UInt8((length >> 8) & 0xFF))
+        out.append(UInt8(length & 0xFF))
+        out.append(flags)
+        out.append(sequence)
+        out.append(acknowledgement)
+        out.append(session)
+        var head = [UInt8](out)
+        out.append(RLIAP2Packet.checksum(Array(head[0..<8])))
+        if !payload.isEmpty {
+            out.append(payload)
+            out.append(RLIAP2Packet.checksum([UInt8](payload)))
+        }
+        return out
+    }
+
+    /// 9 字节头校验；返回总长度。data 至少 9 字节。
+    static func validateHeaderData(_ data: Data) throws -> Int {
+        guard data.count >= 9 else { throw NCIAP2Error.link("Truncated link header") }
+        let b = [UInt8](data.prefix(9))
+        guard b[0] == 0xFF && b[1] == 0x5A else { throw NCIAP2Error.link("Bad link marker") }
+        let length = (Int(b[2]) << 8) | Int(b[3])
+        guard length >= 9 && length <= 0x1000 else { throw NCIAP2Error.link("Malformed or oversized incoming iAP2 packet header") }
+        guard checksum(Array(b[0..<8])) == b[8] else { throw NCIAP2Error.link("Bad link header checksum") }
+        return length
+    }
+
+    static func decodeFromData(_ data: Data) throws -> RLIAP2Packet {
+        let length = try validateHeaderData(data)
+        guard data.count == length else { throw NCIAP2Error.link("Bad link length") }
+        let bytes = [UInt8](data)
+        // length == 9：空 payload（ACK/RST，无 payload 校验和）
+        var payload = Data()
+        if length > 9 {
+            guard length >= 11 else { throw NCIAP2Error.link("Bad link length") }
+            payload = Data(bytes[9..<(length - 1)])
+            guard checksum(Array(bytes[9..<length])) == bytes[length - 1] else { throw NCIAP2Error.link("Bad link payload or checksum") }
+        }
+        return RLIAP2Packet(flags: bytes[4], sequence: bytes[5], acknowledgement: bytes[6],
+                            session: bytes[7], payload: payload)
+    }
+}
+
+struct RLIAP2Parameter {
+    var id: UInt16
+    var data: Data
+
+    static func encode(id: UInt16, data: Data) -> Data {
+        var out = Data()
+        let len = UInt16(4 + data.count)
+        out.append(UInt8((len >> 8) & 0xFF)); out.append(UInt8(len & 0xFF))
+        out.append(UInt8((id >> 8) & 0xFF)); out.append(UInt8(id & 0xFF))
+        out.append(data)
+        return out
+    }
+
+    static func encodeText(id: UInt16, text: String) throws -> Data {
+        guard !text.utf8.contains(0) else { throw NCIAP2Error.link("Embedded NUL in protocol string") }
+        var v = Data(text.utf8)
+        v.append(0)
+        return encode(id: id, data: v)
+    }
+
+    static func parse(from body: Data) throws -> [RLIAP2Parameter] {
+        var out: [RLIAP2Parameter] = []
+        let bytes = [UInt8](body)
+        var i = 0
+        while i + 4 <= bytes.count {
+            let len = (Int(bytes[i]) << 8) | Int(bytes[i+1])
+            let id = (UInt16(bytes[i+2]) << 8) | UInt16(bytes[i+3])
+            guard len >= 4 && i + len <= bytes.count else { throw NCIAP2Error.link("Invalid iAP2 parameter length") }
+            out.append(RLIAP2Parameter(id: id, data: Data(bytes[(i+4)..<(i+len)])))
+            i += len
+        }
+        if i != bytes.count && !bytes.isEmpty { throw NCIAP2Error.link("Truncated iAP2 parameter header") }
+        return out
+    }
+}
+
+struct RLIAP2Message {
+    var id: UInt16
+    var body: Data
+
+    func encode() -> Data {
+        var out = Data([0x40, 0x40])
+        let length = UInt16(6 + body.count)
+        out.append(UInt8((length >> 8) & 0xFF)); out.append(UInt8(length & 0xFF))
+        out.append(UInt8((id >> 8) & 0xFF)); out.append(UInt8(id & 0xFF))
+        out.append(body)
+        return out
+    }
+
+    static func decode(from data: Data) throws -> RLIAP2Message {
+        let bytes = [UInt8](data)
+        guard bytes.count >= 6, bytes[0] == 0x40, bytes[1] == 0x40 else {
+            throw NCIAP2Error.link("Invalid iAP2 control message header")
+        }
+        let length = (Int(bytes[2]) << 8) | Int(bytes[3])
+        let id = (UInt16(bytes[4]) << 8) | UInt16(bytes[5])
+        guard length >= 6 && bytes.count >= length else { throw NCIAP2Error.link("Invalid iAP2 control message header") }
+        return RLIAP2Message(id: id, body: Data(bytes[6..<length]))
+    }
+}
+
+/// 一条设备→配件消息（链路层接受后回传给会话层）。
+struct NCIncomingMessage {
+    let id: UInt16
+    let parameters: [RLIAP2Parameter]
+    let body: Data
+}
+
+final class IAP2Link {
+    enum Phase: Equatable {
+        case idle, connecting, transportReady, handshaking, linkUp, identifying, authenticating, ready, failed(String)
+    }
+
+    private let socketQueue = DispatchQueue(label: "com.nightcat.iap2.socket")
     private var transport: NCVirtualTransport?
-    private let buffer = NCIAP2MessageBuffer()
-    private var onPhase: ((Phase) -> Void)?
-    private var onMessage: ((UInt16, [NCIAP2Parameter], Data) -> Void)?
+    private var socket: NCStreamSocket?
     private var signer: MFiSigner?
-    private var seq: UInt16 = 0
-    private var peerAck: UInt16 = 0
 
     private(set) var phase: Phase = .idle
+    private var onPhase: ((Phase) -> Void)?
+    private var onMessage: ((UInt16, [RLIAP2Parameter], Data) -> Void)?
+
+    // Reloc 状态
+    private var sequence: UInt8 = UInt8.random(in: 0...255)
+    private var peerSequence: UInt8 = 0
+    private var controlSession: UInt8 = 1
+    private var maximumPacket: Int = 4096
+    private var retransmitSeconds: Double = 2.0
+    private var messageQueue: [NCIncomingMessage] = []
+    private var pendingCommands: [() throws -> Void] = []
+    private var running = false
+    private var sessionThread: Thread?
+    private let stateLock = NSLock()
 
     var statusText: String {
         switch phase {
@@ -92,263 +202,310 @@ final class IAP2Link {
         onPhase?(p)
     }
 
-    /// 启动链路（异步）。onMessage 在链路串行队列回调。
     func start(onPhase: @escaping (Phase) -> Void,
-               onMessage: @escaping (UInt16, [NCIAP2Parameter], Data) -> Void) {
+               onMessage: @escaping (UInt16, [RLIAP2Parameter], Data) -> Void) {
+        guard !running else { return }
         self.onPhase = onPhase
         self.onMessage = onMessage
-        queue.async { [weak self] in
-            guard let self else { return }
-            self.setPhase(.connecting)
-            let signer = MFiSigner()
-            do {
-                try signer.loadCredentials()
-            } catch {
-                LogStore.shared.append("[iap2] MFi 凭据加载失败：\(error.localizedDescription)")
-                self.setPhase(.failed(error.localizedDescription))
-                return
-            }
-            self.signer = signer
-
-            let eventHandler: NCVirtualEventHandler = { [weak self] event, detail, data in
-                guard let self else { return }
-                self.queue.async {
-                    switch event {
-                    case .connected:
-                        self.setPhase(.transportReady)
-                        self.handshake()
-                    case .incoming:
-                        if let data { self.ingest(data) }
-                    case .endpointRemoved, .connectionRemoved:
-                        self.setPhase(.failed("虚拟配件被系统移除\(detail.map { "：\($0)" } ?? "")"))
-                    case .closed:
-                        if case .ready = self.phase { return }
-                        if case .failed = self.phase { return }
-                        self.setPhase(.failed("传输已关闭"))
-                    @unknown default:
-                        break
-                    }
-                }
-            }
-            do {
-                let transport = try NCVirtualTransport.createTransport(eventHandler: eventHandler)
-                self.transport = transport
-                LogStore.shared.append("[iap2] 虚拟配件已发布（connection=\(transport.connectionUUID?.prefix(8) ?? "?")）")
-                self.startReadLoop()
-            } catch {
-                LogStore.shared.append("[iap2] \(error.localizedDescription)")
-                self.setPhase(.failed("CoreAccessories 不可用：\(error.localizedDescription)"))
-            }
+        running = true
+        setPhase(.connecting)
+        let t = Thread { [weak self] in
+            self?.sessionLoop()
         }
+        t.name = "nightcat.iap2.session"
+        sessionThread = t
+        t.start()
     }
 
     func stop() {
-        queue.async { [weak self] in
-            guard let self else { return }
-            // 礼貌断链：先 RST 再关传输（对应 reloc 的 iap2_link_reset_sent）
-            self.sendControl(IAP2Const.controlSession, control: NCIAP2ControlRST, seq: self.seq, ack: 0, payload: Data())
-            self.transport?.close()
-            self.transport = nil
-            self.setPhase(.idle)
-            LogStore.shared.append("[iap2] 链路已关闭（RST 已发送）")
+        running = false
+        stateLock.lock()
+        if let s = socket { s.nudge() }
+        stateLock.unlock()
+        sessionThread?.cancel()
+        sessionThread = nil
+        setPhase(.idle)
+    }
+
+    /// 发送一轮 NMEA（可为多句，按 \r\n 拆分成独立 text 参数）。
+    func sendLocationFrame(_ frame: Data) {
+        let text = String(decoding: frame, as: UTF8.self)
+        let sentences = text.components(separatedBy: "\r\n").filter { !$0.isEmpty }
+        guard !sentences.isEmpty else { return }
+        enqueue {
+            var body = Data()
+            for s in sentences {
+                body += try RLIAP2Parameter.encodeText(id: 0, text: s)
+            }
+            try self.send(RLIAP2Message(id: 0xFFFB, body: body))
         }
     }
 
-    // MARK: 发送原语
+    // MARK: - 会话线程
 
-    private func packet(_ session: UInt8, _ control: UInt8, seq: UInt16, ack: UInt16, payload: Data) -> NCIAP2Packet {
-        let p = NCIAP2Packet()
-        p.session = session
-        p.control = control
-        p.sequence = seq
-        p.acknowledgement = ack
-        p.payload = payload
-        return p
+    private func enqueue(_ block: @escaping () throws -> Void) {
+        stateLock.lock()
+        pendingCommands.append(block)
+        stateLock.unlock()
     }
 
-    private func sendControl(_ session: UInt8, control: UInt8, seq: UInt16, ack: UInt16, payload: Data) {
-        let frame = NCIAP2Wire.encodePacket(packet(session, control, seq: seq, ack: ack, payload: payload))
-        rawSend(frame)
+    private func popCommands() -> [() throws -> Void] {
+        stateLock.lock()
+        let cmds = pendingCommands
+        pendingCommands.removeAll()
+        stateLock.unlock()
+        return cmds
     }
 
-    /// 发送一条消息（封装进数据会话包）。
-    func sendMessage(_ message: NCIAP2Message, session: UInt8 = IAP2Const.dataSession) {
-        seq &+= 1
-        sendControl(session, control: NCIAP2ControlData, seq: seq, ack: peerAck, payload: message.encoded())
+    private func popMessage() -> NCIncomingMessage? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard !messageQueue.isEmpty else { return nil }
+        return messageQueue.removeFirst()
     }
 
-    private func rawSend(_ data: Data) {
-        guard let transport else { return }
+    private func sessionLoop() {
         do {
-            try transport.forwardData(data)
+            let signer = MFiSigner()
+            try signer.loadCredentials()
+            self.signer = signer
+            setPhase(.transportReady)
+            let transport = try NCVirtualTransport.createTransport { [weak self] event, detail, data in
+                guard let self else { return }
+                switch event {
+                case .connected:
+                    LogStore.shared.append("[iap2] 虚拟配件已发布（\(detail ?? "?")）")
+                case .endpointRemoved, .connectionRemoved:
+                    self.setPhase(.failed("虚拟配件被系统移除\(detail.map { "：\($0)" } ?? "")"))
+                case .closed:
+                    if case .failed = self.phase { return }
+                    if case .idle = self.phase { return }
+                    self.setPhase(.failed("传输已关闭"))
+                default: break
+                }
+            }
+            self.transport = transport
+            self.socket = transport.socket
+            setPhase(.handshaking)
+            try handshake()
+            setPhase(.linkUp)
+            while running, let sock = socket, !sock.isClosed() {
+                for cmd in popCommands() {
+                    do { try cmd() } catch { throw error }
+                }
+                if let msg = try receive(timeout: 0.2) {
+                    dispatch(msg)
+                }
+            }
+        } catch NCIAP2Error.reset {
+            setPhase(.failed("对端重置了 iAP2 链路（RST）"))
         } catch {
-            LogStore.shared.append("[iap2] 发送失败：\(error.localizedDescription)")
+            setPhase(.failed(error.localizedDescription))
         }
     }
 
-    /// 参数 TLV 数组 → 原始字节（控制包载荷用）。
-    private func encodedParameters(_ params: [NCIAP2Parameter]) -> Data {
+    private func dispatch(_ msg: NCIncomingMessage) {
+        switch msg.id {
+        case 0xAA00:
+            guard let signer, !signer.certificateContainerData.isEmpty else {
+                setPhase(.failed("证书容器未就绪"))
+                return
+            }
+            let body = RLIAP2Parameter.encode(id: 0, data: signer.certificateContainerData)
+            try? send(RLIAP2Message(id: 0xAA01, body: body))
+        case 0xAA02:
+            guard let signer else { return }
+            let filtered = msg.parameters.filter { $0.id == 0 }
+            guard filtered.count == 1 else {
+                setPhase(.failed("认证挑战参数数量异常"))
+                return
+            }
+            do {
+                let sig = try signer.signChallenge(filtered[0].data)
+                let body = RLIAP2Parameter.encode(id: 0, data: sig)
+                try send(RLIAP2Message(id: 0xAA03, body: body))
+            } catch {
+                setPhase(.failed("签名失败：\(error.localizedDescription)"))
+            }
+        case 0x1D00:
+            do { try send(identificationMessage()) } catch {
+                setPhase(.failed("发送 Identify 失败：\(error.localizedDescription)"))
+            }
+        case 0x1D02:
+            setPhase(.ready)
+            onMessage?(msg.id, msg.parameters, msg.body)
+        case 0xAA05:
+            setPhase(.ready)
+            onMessage?(msg.id, msg.parameters, msg.body)
+        default:
+            onMessage?(msg.id, msg.parameters, msg.body)
+        }
+    }
+
+    private func identificationMessage() throws -> RLIAP2Message {
         var body = Data()
-        for p in params {
-            var idLE = [UInt8](repeating: 0, count: 2)
-            idLE[0] = UInt8(p.identifier & 0xFF)
-            idLE[1] = UInt8((p.identifier >> 8) & 0xFF)
-            var lenLE = [UInt8](repeating: 0, count: 2)
-            let count = p.data.count
-            lenLE[0] = UInt8(count & 0xFF)
-            lenLE[1] = UInt8((count >> 8) & 0xFF)
-            body.append(contentsOf: idLE)
-            body.append(contentsOf: lenLE)
-            body.append(p.data)
+        func textParam(_ id: UInt16, _ s: String) throws { body += try RLIAP2Parameter.encodeText(id: id, text: s) }
+        try textParam(0, "Accessory Location Lab")
+        try textParam(1, "AL-1")
+        try textParam(2, "Local Research")
+        try textParam(3, "AL-LOCAL-001")
+        try textParam(4, "0.1")
+        try textParam(5, "1")
+        body += RLIAP2Parameter.encode(id: 6, data: Data([0xFF, 0xFB]))
+        body += RLIAP2Parameter.encode(id: 7, data: Data([0xFF, 0xFA, 0xFF, 0xFC]))
+        body += RLIAP2Parameter.encode(id: 8, data: Data([0x00]))
+        body += RLIAP2Parameter.encode(id: 9, data: Data([0x00, 0x00]))
+        try textParam(12, "en")
+        try textParam(13, "en")
+        var nested16 = Data()
+        nested16 += RLIAP2Parameter.encode(id: 0, data: Data())
+        nested16 += try RLIAP2Parameter.encodeText(id: 1, text: "Location Transport")
+        nested16 += RLIAP2Parameter.encode(id: 2, data: Data())
+        body += RLIAP2Parameter.encode(id: 0x10, data: nested16)
+        var nested22 = Data()
+        nested22 += RLIAP2Parameter.encode(id: 0, data: Data())
+        nested22 += try RLIAP2Parameter.encodeText(id: 1, text: "GPS")
+        nested22 += RLIAP2Parameter.encode(id: 0x11, data: Data())
+        nested22 += RLIAP2Parameter.encode(id: 0x12, data: Data())
+        body += RLIAP2Parameter.encode(id: 0x16, data: nested22)
+        return RLIAP2Message(id: 0x1D01, body: body)
+    }
+
+    // MARK: - 链路收发
+
+    private func writePacket(_ packet: RLIAP2Packet, timeout: Double?) throws {
+        guard let sock = socket else { throw NCIAP2Error.link("socket closed") }
+        var err: NSError?
+        let ok = sock.writeData(packet.encode(), timeout: timeout ?? min(retransmitSeconds, 2.0), error: &err)
+        if !ok { throw err ?? NCIAP2Error.link("write failed") }
+    }
+
+    private func readPacket(timeout: Double) throws -> RLIAP2Packet? {
+        guard let sock = socket, !sock.isClosed() else { return nil }
+        var timedOut = false
+        var err: NSError?
+        guard let head = sock.readExactLength(9, timeout: timeout, timedOut: &timedOut, error: &err) else {
+            if !timedOut, let e = err { throw NCIAP2Error.link(e.localizedDescription) }
+            return nil
         }
-        return body
+        let length = try RLIAP2Packet.validateHeaderData(head)
+        var data = head
+        if length > 9 {
+            guard let rest = sock.readExactLength(length - 9, timeout: min(timeout, 0.2), timedOut: &timedOut, error: &err) else {
+                if !timedOut, let e = err { throw NCIAP2Error.link(e.localizedDescription) }
+                throw NCIAP2Error.link("Truncated link payload")
+            }
+            data.append(rest)
+        }
+        return try RLIAP2Packet.decodeFromData(data)
     }
 
-    // MARK: 握手 / Identify / 认证
-
-    private func handshake() {
-        setPhase(.handshaking)
-        // 控制 SYN + 链路参数（版本 + 最大载荷）
-        let params: [NCIAP2Parameter] = [
-            NCIAP2Parameter(identifier: IAP2Const.paramLinkVersion, value: 1),
-            NCIAP2Parameter(identifier: IAP2Const.paramSupportedPayload, value: IAP2Const.maxPayload),
-        ]
-        sendControl(IAP2Const.controlSession, control: NCIAP2ControlSYN, seq: 0, ack: 0,
-                    payload: encodedParameters(params))
-        LogStore.shared.append("[iap2] 控制 SYN 已发送")
+    private func handshake() throws {
+        // Reloc 的 SYN payload 固定 13 字节
+        let payload = Data([0x01, 0x01, 0x10, 0x00, 0x07, 0xD0, 0x00, 0x16, 0x05, 0x01, 0x01, 0x00, 0x02])
+        let syn = RLIAP2Packet(flags: RLIAP2Packet.syn, sequence: sequence,
+                               acknowledgement: 0, session: 0, payload: payload)
+        var lastErr: Error?
+        for _ in 0..<3 {
+            do { try writePacket(syn, timeout: min(retransmitSeconds, 2.0)) } catch { throw error }
+            let deadline = Date().addingTimeInterval(min(retransmitSeconds, 2.0))
+            while Date() < deadline {
+                guard let pkt = try readPacket(timeout: 0.2) else { continue }
+                if pkt.flags & RLIAP2Packet.rst != 0 { throw NCIAP2Error.reset }
+                guard pkt.flags >= 0xC0 else { continue }
+                guard pkt.acknowledgement == sequence else { continue }
+                let p = [UInt8](pkt.payload)
+                guard p.count >= 10, p[0] == 1, p[1] != 0,
+                      (Int(p[2]) << 8) | Int(p[3]) >= 0xb else {
+                    throw NCIAP2Error.link("Invalid handshake acknowledgement or parameters")
+                }
+                let tail = Array(p.dropFirst(10))
+                guard tail.count % 3 == 0 else { throw NCIAP2Error.link("Unsupported peer iAP2 link parameters") }
+                var accepted = false
+                var i = 0
+                while i + 3 <= tail.count {
+                    if tail[i] == 1 && tail[i+1] == 0 && tail[i+2] == 2 { accepted = true; break }
+                    i += 3
+                }
+                guard accepted else { throw NCIAP2Error.link("Peer did not accept control session (1, 0, 2)") }
+                let peerMax = (Int(p[2]) << 8) | Int(p[3])
+                let peerRetrans = Double((Int(p[4]) << 8) | Int(p[5])) / 1000.0
+                maximumPacket = min(peerMax, 4096)
+                retransmitSeconds = max(peerRetrans, 0.1)
+                peerSequence = pkt.sequence
+                let ackPacket = RLIAP2Packet(flags: RLIAP2Packet.ack, sequence: sequence,
+                                             acknowledgement: peerSequence, session: 0, payload: Data())
+                try writePacket(ackPacket, timeout: min(retransmitSeconds, 2.0))
+                LogStore.shared.append("[iap2] 握手完成（maxPacket=\(maximumPacket)，retransmit=\(retransmitSeconds)s）")
+                return
+            }
+            lastErr = NCIAP2Error.link("No iAP2 SYN acknowledgement from device")
+        }
+        throw lastErr ?? NCIAP2Error.link("No iAP2 SYN acknowledgement from device")
     }
 
-    private func sendIdentify() {
-        setPhase(.identifying)
-        let params: [NCIAP2Parameter] = [
-            NCIAP2Parameter(identifier: IAP2Const.paramName, string: IAP2Const.accessoryName),
-            NCIAP2Parameter(identifier: IAP2Const.paramModel, string: IAP2Const.accessoryModel),
-            NCIAP2Parameter(identifier: IAP2Const.paramManufacturer, string: IAP2Const.accessoryManufacturer),
-            NCIAP2Parameter(identifier: IAP2Const.paramSerialNumber, string: UUID().uuidString.prefix(8).uppercased()),
-            NCIAP2Parameter(identifier: IAP2Const.paramMaxPayload, value: IAP2Const.maxPayload),
-            NCIAP2Parameter(identifier: IAP2Const.paramFirmwareVersion, string: "1.0"),
-            NCIAP2Parameter(identifier: IAP2Const.paramHardwareVersion, string: "1.0"),
-            NCIAP2Parameter(identifier: IAP2Const.paramProtocols, string: "com.apple.coreaccessories.location"),
-        ]
-        sendMessage(NCIAP2Message(identifier: IAP2Const.msgIdentify, parameters: params), session: IAP2Const.controlSession)
-        LogStore.shared.append("[iap2] Identify 已发送（\(IAP2Const.accessoryName)）")
-    }
-
-    private func respondToAuth(_ challenge: Data) {
-        setPhase(.authenticating)
-        guard let signer else {
-            setPhase(.failed("签名器未就绪"))
+    private func accept(_ packet: RLIAP2Packet) throws {
+        if packet.flags & RLIAP2Packet.rst != 0 { throw NCIAP2Error.reset }
+        if packet.flags & RLIAP2Packet.syn != 0 {
+            guard packet.sequence == peerSequence else {
+                throw NCIAP2Error.link("Unexpected new SYN during established link")
+            }
+            let ackPacket = RLIAP2Packet(flags: RLIAP2Packet.ack, sequence: sequence,
+                                         acknowledgement: peerSequence, session: 0, payload: Data())
+            try writePacket(ackPacket, timeout: min(retransmitSeconds, 2.0))
             return
         }
-        do {
-            let response = try signer.signChallenge(challenge)
-            let params: [NCIAP2Parameter] = [
-                NCIAP2Parameter(identifier: IAP2Const.paramAuthCert, data: signer.certificateData),
-                NCIAP2Parameter(identifier: IAP2Const.paramAuthResponse, data: response),
-            ]
-            sendMessage(NCIAP2Message(identifier: IAP2Const.msgVerifyAuth, parameters: params),
-                        session: IAP2Const.controlSession)
-            LogStore.shared.append("[iap2] 认证响应已发送（挑战 \(challenge.count)B → 签名 \(response.count)B）")
-        } catch {
-            setPhase(.failed("签名失败：\(error.localizedDescription)"))
+        if !packet.payload.isEmpty && packet.flags & 0x20 == 0 && packet.sequence == peerSequence &+ 1 {
+            peerSequence = packet.sequence
+            if packet.session == 1 {
+                let msg = try RLIAP2Message.decode(from: packet.payload)
+                let params = try RLIAP2Parameter.parse(from: msg.body)
+                stateLock.lock()
+                messageQueue.append(NCIncomingMessage(id: msg.id, parameters: params, body: msg.body))
+                stateLock.unlock()
+            }
+        }
+        let ackPacket = RLIAP2Packet(flags: RLIAP2Packet.ack, sequence: sequence,
+                                     acknowledgement: peerSequence, session: 0, payload: Data())
+        try writePacket(ackPacket, timeout: min(retransmitSeconds, 2.0))
+    }
+
+    private func send(_ message: RLIAP2Message) throws {
+        let encoded = message.encode()
+        guard encoded.count >= 6 else { throw NCIAP2Error.link("iAP2 message exceeds maximum length") }
+        let chunkSize = max(1, maximumPacket - 10)
+        var offset = 0
+        while offset < encoded.count {
+            let end = min(offset + chunkSize, encoded.count)
+            let chunk = encoded.subdata(in: encoded.startIndex + offset..<encoded.startIndex + end)
+            sequence = sequence &+ 1
+            let packet = RLIAP2Packet(flags: RLIAP2Packet.ack, sequence: sequence,
+                                      acknowledgement: peerSequence, session: 1, payload: chunk)
+            try writePacket(packet, timeout: min(retransmitSeconds, 2.0))
+            try waitAck(for: sequence, attempt: 0)
+            offset = end
         }
     }
 
-    /// 发送一轮定位（NMEA 帧 → 定位包消息）。
-    func sendLocationFrame(_ frame: Data) {
-        guard case .ready = phase else { return }
-        sendMessage(NCIAP2Message(identifier: IAP2Const.msgLocationPacket, rawBody: frame))
-    }
-
-    // MARK: 接收
-
-    /// 独立线程读取 iPhone → 配件方向的数据流（socketpair 本端）。
-    private func startReadLoop() {
-        guard let sock = transport?.socket else { return }
-        let thread = Thread { [weak self] in
-            guard let self else { return }
-            while self.phase != .idle, !sock.isClosed() {
-                var timedOut = false
-                // 流语义读：有多少读多少（readExactLength 会把短包卡到凑满为止）
-                let data: Data?
-                do {
-                    data = try sock.readAvailableMaxLength(16384, timeout: 2.0, timedOut: &timedOut)
-                } catch {
-                    data = nil
-                }
-                if let data, !data.isEmpty {
-                    self.queue.async { self.ingest(data) }
-                } else if !timedOut {
-                    // 对端关闭或错误：区分是否还在会话中
-                    if self.phase != .idle {
-                        self.queue.async {
-                            if case .ready = self.phase { return }
-                            if case .failed = self.phase { return }
-                            self.setPhase(.failed("配件侧数据流中断"))
-                        }
-                        break
-                    }
+    private func waitAck(for seq: UInt8, attempt: Int) throws {
+        let deadline = Date().addingTimeInterval(retransmitSeconds)
+        while Date() < deadline {
+            if let pkt = try readPacket(timeout: 0.2) {
+                try accept(pkt)
+                if pkt.flags & RLIAP2Packet.ack != 0 && pkt.acknowledgement == seq {
+                    return
                 }
             }
         }
-        thread.name = "nightcat.iap2.read"
-        thread.start()
+        if attempt >= 5 { throw NCIAP2Error.link("Peer did not acknowledge iAP2 data packet") }
+        try waitAck(for: seq, attempt: attempt + 1)
     }
 
-    private func ingest(_ data: Data) {
-        buffer.append(data)
-        for p in buffer.drainPackets() {
-            switch p.control {
-            case NCIAP2ControlSYNACK:
-                // 控制 SYNACK：回 ACK，随后发 Identify
-                if p.session == IAP2Const.controlSession {
-                    peerAck = p.sequence
-                    sendControl(IAP2Const.controlSession, control: NCIAP2ControlACK, seq: seq, ack: p.sequence, payload: Data())
-                    setPhase(.linkUp)
-                    sendIdentify()
-                }
-            case NCIAP2ControlSYN:
-                if p.session == IAP2Const.controlSession {
-                    sendControl(IAP2Const.controlSession, control: NCIAP2ControlSYNACK, seq: 0, ack: p.sequence, payload: Data())
-                }
-            case NCIAP2ControlACK:
-                peerAck = p.acknowledgement
-            case NCIAP2ControlRST:
-                setPhase(.failed("对端重置了 iAP2 链路（RST）"))
-            case NCIAP2ControlData:
-                // 数据会话包：消息解析
-                let body = p.payload
-                guard body.count >= 2 else { break }
-                let id = (UInt16(body[body.startIndex]) | (UInt16(body[body.startIndex + 1]) << 8))
-                let params = NCIAP2Wire.parseParameters(body: body, fromOffset: 2)
-                dispatchMessage(id: id, params: params, body: body)
-            default:
-                break
-            }
+    private func receive(timeout: Double) throws -> NCIncomingMessage? {
+        if let m = popMessage() { return m }
+        if let pkt = try readPacket(timeout: timeout) {
+            try accept(pkt)
         }
-    }
-
-    private func dispatchMessage(id: UInt16, params: [NCIAP2Parameter], body: Data) {
-        switch id {
-        case IAP2Const.msgVerifyAuth:
-            // 收到认证挑战 → 签名回应（挑战可能走参数或消息体尾部）
-            if let challenge = params.first(where: { $0.identifier == IAP2Const.paramAuthChallenge })?.data {
-                respondToAuth(challenge)
-            } else if body.count >= 16 {
-                respondToAuth(body.suffix(16))
-            } else {
-                setPhase(.failed("认证消息缺挑战参数"))
-            }
-        case IAP2Const.msgIdentify:
-            sendIdentify()
-        default:
-            // IdentifyAck / 认证结果等：推进阶段
-            if case .identifying = phase { setPhase(.authenticating) }
-            if case .authenticating = phase {
-                setPhase(.ready)
-                LogStore.shared.append("[iap2] 认证完成，定位流就绪")
-            }
-            onMessage?(id, params, body)
-        }
+        return popMessage()
     }
 }

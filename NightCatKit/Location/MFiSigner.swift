@@ -82,10 +82,12 @@ struct DERReader {
 // MARK: - 签名器
 
 final class MFiSigner {
-    /// 发给 iPhone 的 leaf 证书 DER（原样字节）
+    /// 发给 iPhone 的完整 certificate.p7b 原文（Reloc 的 certificateContainerData）
+    private(set) var certificateContainerData: Data = Data()
+    /// leaf 证书 DER（内部诊断用）
     private(set) var certificateData: Data = Data()
     private var privateKey: SecKey?
-    /// CryptoKit 路线（iOS 27 的 SecKeyCreateWithData 拒绝 EC 私钥导入时用）
+    /// CryptoKit 兜底路线（仅当 SecKey 导入失败时使用）
     private var ckKey: P256.Signing.PrivateKey?
 
     /// 从 App bundle 加载并解析证书与私钥。
@@ -98,29 +100,58 @@ final class MFiSigner {
               let pk8 = try? Data(contentsOf: pk8URL) else {
             throw MFiSignerError.missingResource("identity.pk8")
         }
+        certificateContainerData = p7b
         certificateData = try Self.leafCertificate(fromPKCS7: p7b)
         let (ck, sk) = try Self.privateKey(fromPKCS8: pk8, certificate: certificateData)
         ckKey = ck
         privateKey = sk
-        LogStore.shared.append("[mfi] leaf 证书 \(certificateData.count)B，私钥就绪")
+        LogStore.shared.append("[mfi] 证书容器 \(certificateContainerData.count)B，leaf \(certificateData.count)B，私钥就绪")
     }
 
     var isReady: Bool { (privateKey != nil || ckKey != nil) && !certificateData.isEmpty }
 
-    /// 认证挑战签名：ECDSA P-256，消息 SHA-256，DER（X9.62）输出。
+    /// 认证挑战签名（Reloc 精确语义）：
+    /// 挑战本身必须是 32 字节 SHA-256 摘要；签名算法 ECDSA P-256 + X9.62 prehashed；
+    /// 输出转换为 64 字节 raw `r||s`（不是 DER）。
     func signChallenge(_ challenge: Data) throws -> Data {
-        // CryptoKit 路线：raw r||s → X9.62 DER
+        guard challenge.count == 32 else {
+            throw MFiSignerError.unsupported("MFi-v3 challenge must be exactly 32 bytes (got \(challenge.count))")
+        }
+        if let key = privateKey {
+            var error: Unmanaged<CFError>?
+            guard let der = SecKeyCreateSignature(key, .ecdsaSignatureDigestX962SHA256,
+                                                  challenge as CFData, &error) else {
+                throw MFiSignerError.keychain(error?.takeRetainedValue().localizedDescription ?? "signing failed")
+            }
+            return Self.derECDSASignatureToRawRS(der)
+        }
         if let ck = ckKey {
-            let sig = try ck.signature(for: challenge)
-            return Self.rawSignatureToDER(sig.rawRepresentation)
+            // CryptoKit 兜底：挑战已是 32B SHA-256 摘要（Reloc 用 DigestX962），
+            // 构造 SHA256Digest 后按「已摘要数据」签名，不再二次哈希。
+            let digest = SHA256Digest(dataRepresentation: challenge)
+            let sig = try ck.signature(for: digest)
+            return sig.rawRepresentation
         }
-        guard let key = privateKey else { throw MFiSignerError.keychain("private key not loaded") }
-        var error: Unmanaged<CFError>?
-        guard let sig = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256,
-                                              challenge as CFData, &error) else {
-            throw MFiSignerError.keychain(error?.takeRetainedValue().localizedDescription ?? "unknown")
+        throw MFiSignerError.keychain("private key not loaded")
+    }
+
+    /// X9.62 DER ECDSA 签名（SEQUENCE { INTEGER r, INTEGER s }）→ 64 字节 raw `r||s`。
+    static func derECDSASignatureToRawRS(_ der: Data) throws -> Data {
+        var r = DERReader(der)
+        let seq = try r.readElement()
+        var s = DERReader(seq)
+        let rInt = try s.readElement()
+        let sInt = try s.readElement()
+        guard !s.isAtEnd else { throw MFiSignerError.truncated("ECDSA signature") }
+        func pad(_ v: Data) -> Data {
+            var b = [UInt8](v)
+            while b.count > 32 && b.first == 0 { b.removeFirst() }
+            while b.count < 32 { b.insert(0, at: 0) }
+            return Data(b.prefix(32))
         }
-        return sig as Data
+        let rr = pad(rInt)
+        let ss = pad(sInt)
+        return rr + ss
     }
 
     /// ECDSA raw r||s（各 32B）→ X9.62 DER（SEQUENCE { INTEGER r, INTEGER s }）。
@@ -287,7 +318,15 @@ final class MFiSigner {
 
         // 不同 iOS 版本对 SecKeyCreateWithData 的 EC 私钥格式要求不一，
         // 逐个尝试并记录（iOS 27 上 X9.63 裸块会报 -50，DER 通常可过）。
+        // Reloc 的精确字节布局：04||X||Y||K（65B 公钥在前 + 32B 私钥标量在后），
+        // attributes: KeyType=ECSECPrimeRandom + KeyClass=Private + KeySize=256。
+        let relocX963 = Data(publicKey) + scalar
         let attempts: [(String, Data, [CFString: Any])] = [
+            ("Reloc 04||X||Y||K", relocX963, [
+                kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
+                kSecAttrKeyClass: kSecAttrKeyClassPrivate,
+                kSecAttrKeySizeInBits: 256,
+            ]),
             ("X9.63(04||d||X||Y)", sec1, [
                 kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
                 kSecAttrKeyClass: kSecAttrKeyClassPrivate,
