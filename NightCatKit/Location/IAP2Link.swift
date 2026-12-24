@@ -180,6 +180,7 @@ final class IAP2Link {
     private var retransmitSeconds: Double = 2.0
     private var messageQueue: [NCIncomingMessage] = []
     private var pendingCommands: [() throws -> Void] = []
+    private var rxBuffer = Data()
     private var running = false
     private var sessionThread: Thread?
     private let stateLock = NSLock()
@@ -449,6 +450,11 @@ final class IAP2Link {
         throw lastErr ?? NCIAP2Error.link("No iAP2 SYN acknowledgement from device")
     }
 
+    /// Reloc accept 的精确语义（0x100062600）：
+    /// RST→抛错；SYN→seq==peerSequence 则回 ACK（ack=SYN 的 seq），否则抛错；
+    /// 空 payload 或 0x20 位→直接 return（**不回 ACK**，避免 ACK 乒乓）；
+    /// payload 非空且 seq==peerSequence+1→推进 peerSequence，session==1 时喂缓冲抽出消息；
+    /// 最后统一回 ACK（flags=0x40, sequence=本地seq, acknowledgement=peerSequence, session=0）。
     private func accept(_ packet: RLIAP2Packet) throws {
         if packet.flags & RLIAP2Packet.rst != 0 { throw NCIAP2Error.reset }
         if packet.flags & RLIAP2Packet.syn != 0 {
@@ -456,18 +462,15 @@ final class IAP2Link {
                 throw NCIAP2Error.link("Unexpected new SYN during established link")
             }
             let ackPacket = RLIAP2Packet(flags: RLIAP2Packet.ack, sequence: sequence,
-                                         acknowledgement: peerSequence, session: 0, payload: Data())
+                                         acknowledgement: packet.sequence, session: 0, payload: Data())
             try writePacket(ackPacket, timeout: min(retransmitSeconds, 2.0))
             return
         }
-        if !packet.payload.isEmpty && packet.flags & 0x20 == 0 && packet.sequence == peerSequence &+ 1 {
+        if packet.payload.isEmpty || packet.flags & 0x20 != 0 { return }
+        if packet.sequence == peerSequence &+ 1 {
             peerSequence = packet.sequence
             if packet.session == 1 {
-                let msg = try RLIAP2Message.decode(from: packet.payload)
-                let params = try RLIAP2Parameter.parse(from: msg.body)
-                stateLock.lock()
-                messageQueue.append(NCIncomingMessage(id: msg.id, parameters: params, body: msg.body))
-                stateLock.unlock()
+                try queueMessages(from: packet.payload)
             }
         }
         let ackPacket = RLIAP2Packet(flags: RLIAP2Packet.ack, sequence: sequence,
@@ -475,10 +478,37 @@ final class IAP2Link {
         try writePacket(ackPacket, timeout: min(retransmitSeconds, 2.0))
     }
 
+    /// 对应 Reloc 的 RLIAP2MessageBuffer.feedData + drainPackets：
+    /// 按 40 40 消息头里的 length 字段增量重组（跨包消息），无效头清空缓冲。
+    private func queueMessages(from chunk: Data) throws {
+        rxBuffer.append(chunk)
+        while rxBuffer.count > 5 {
+            let bytes = [UInt8](rxBuffer)
+            guard bytes[0] == 0x40, bytes[1] == 0x40 else { rxBuffer.removeAll(); return }
+            let msgLen = (Int(bytes[2]) << 8) | Int(bytes[3])
+            guard msgLen > 5 else { rxBuffer.removeAll(); return }
+            guard rxBuffer.count >= msgLen else { return }   // 半包，等下一个数据包
+            let body = Data(bytes[6..<msgLen])
+            let id = (UInt16(bytes[4]) << 8) | UInt16(bytes[5])
+            let params = (try? RLIAP2Parameter.parse(from: body)) ?? []
+            stateLock.lock()
+            messageQueue.append(NCIncomingMessage(id: id, parameters: params, body: body))
+            stateLock.unlock()
+            rxBuffer = Data(bytes[msgLen...])
+        }
+    }
+
+    /// Reloc send 的精确语义（0x100061310）：
+    /// encoded.count<=5 直接返回；分片大小 = max(maximumPacket-10, 1)；
+    /// 每片：本地 sequence++ 存回 → 发包（0x40, seq, ack=peerSequence, session=1, chunk）；
+    /// 等待 ACK（deadline = 2.0s）：读包 → accept → 检查 ACK 位且 ack==本地最新 seq；
+    /// 超时则**重发同一片**（offset 不变、sequence 再 ++，无重试上限）；
+    /// 靠读错误 / RST / 停止标志退出。
     private func send(_ message: RLIAP2Message) throws {
         let encoded = message.encode()
-        guard encoded.count >= 6 else { throw NCIAP2Error.link("iAP2 message exceeds maximum length") }
+        guard encoded.count > 5 else { return }
         let chunkSize = max(1, maximumPacket - 10)
+        let waitSeconds = min(max(retransmitSeconds, 0.1), 2.0)
         var offset = 0
         while offset < encoded.count {
             let end = min(offset + chunkSize, encoded.count)
@@ -487,23 +517,20 @@ final class IAP2Link {
             let packet = RLIAP2Packet(flags: RLIAP2Packet.ack, sequence: sequence,
                                       acknowledgement: peerSequence, session: 1, payload: chunk)
             try writePacket(packet, timeout: min(retransmitSeconds, 2.0))
-            try waitAck(for: sequence, attempt: 0)
-            offset = end
-        }
-    }
-
-    private func waitAck(for seq: UInt8, attempt: Int) throws {
-        let deadline = Date().addingTimeInterval(retransmitSeconds)
-        while Date() < deadline {
-            if let pkt = try readPacket(timeout: 0.2) {
-                try accept(pkt)
-                if pkt.flags & RLIAP2Packet.ack != 0 && pkt.acknowledgement == seq {
-                    return
+            let deadline = Date().addingTimeInterval(waitSeconds)
+            var acked = false
+            while Date() < deadline {
+                if !running { throw NCIAP2Error.link("cancelled") }
+                if let pkt = try readPacket(timeout: 0.2) {
+                    try accept(pkt)
+                    if pkt.flags & RLIAP2Packet.ack != 0 && pkt.acknowledgement == sequence {
+                        acked = true
+                        break
+                    }
                 }
             }
+            if acked { offset = end }
         }
-        if attempt >= 5 { throw NCIAP2Error.link("Peer did not acknowledge iAP2 data packet") }
-        try waitAck(for: seq, attempt: attempt + 1)
     }
 
     private func receive(timeout: Double) throws -> NCIncomingMessage? {
