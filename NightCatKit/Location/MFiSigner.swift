@@ -79,6 +79,22 @@ struct DERReader {
     var isAtEnd: Bool { offset >= data.count }
 }
 
+// MARK: - 预摘要 Digest 包装（CryptoKit 兜底签名用）
+
+/// 把外部给定的 32B SHA-256 摘要包装成 CryptoKit Digest，
+/// 让 `signature(for digest:)` 走预哈希路径（不二次哈希）。
+struct Prehashed32: Digest {
+    let bytes: [UInt8]
+
+    init() { self.bytes = [UInt8](repeating: 0, count: 32) }
+    init(_ b: [UInt8]) { self.bytes = b }
+
+    var startIndex: Int { 0 }
+    var endIndex: Int { bytes.count }
+    subscript(position: Int) -> UInt8 { bytes[position] }
+    var description: String { bytes.map { String(format: "%02x", $0) }.joined() }
+}
+
 // MARK: - 签名器
 
 final class MFiSigner {
@@ -123,13 +139,12 @@ final class MFiSigner {
                                                   challenge as CFData, &error) else {
                 throw MFiSignerError.keychain(error?.takeRetainedValue().localizedDescription ?? "signing failed")
             }
-            return Self.derECDSASignatureToRawRS(der)
+            return Self.derECDSASignatureToRawRS(der as Data)
         }
         if let ck = ckKey {
-            // CryptoKit 兜底：挑战已是 32B SHA-256 摘要（Reloc 用 DigestX962），
-            // 构造 SHA256Digest 后按「已摘要数据」签名，不再二次哈希。
-            let digest = SHA256Digest(dataRepresentation: challenge)
-            let sig = try ck.signature(for: digest)
+            // CryptoKit 兜底：挑战已是 32B SHA-256 摘要（Reloc 用 DigestX962）。
+            // SHA256Digest 没有公开 init，用自定义 Digest 包装原始 32B，按「已摘要」签名。
+            let sig = try ck.signature(for: Prehashed32([UInt8](challenge)))
             return sig.rawRepresentation
         }
         throw MFiSignerError.keychain("private key not loaded")
@@ -293,33 +308,10 @@ final class MFiSigner {
         // SEC1 uncompressed private key: 04 || scalar(32) || X(32) || Y(32)（SecKey X9.63 顺序）
         let sec1 = Data([0x04]) + scalar + Data(publicKey.dropFirst())
 
-        // 路线 1：CryptoKit（corecrypto 纯软件实现，不走 Security framework 导入限制）。
-        // 注意：CryptoKit x963Representation（private key）= 04||X||Y||K（公钥在前，private key 在尾），
-        // 与 SecKeyCreateWithData 的 04||K||X||Y 顺序相反！两种顺序都试。
-        let ckX963 = Data(publicKey) + scalar
-        do {
-            let ck = try P256.Signing.PrivateKey(x963Representation: ckX963)
-            LogStore.shared.append("[mfi] CryptoKit 私钥导入成功（x963 04||X||Y||K，\(ckX963.count)B）")
-            return (ck, nil)
-        } catch {
-            LogStore.shared.append("[mfi] CryptoKit 04||X||Y||K 失败：\(error.localizedDescription)")
-        }
-        do {
-            let ck = try P256.Signing.PrivateKey(x963Representation: sec1)
-            LogStore.shared.append("[mfi] CryptoKit 私钥导入成功（x963 04||K||X||Y）")
-            return (ck, nil)
-        } catch {
-            LogStore.shared.append("[mfi] CryptoKit 04||K||X||Y 也失败：\(error.localizedDescription)")
-        }
-        LogStore.shared.append("[mfi] CryptoKit 全部失败，改试 SecKey 多格式…")
-
+        // Reloc 精确路线优先：SecKeyCreateWithData(04||X||Y||d) + ECSECPrimeRandom/Private/256，
+        // 与 Reloc 的 RLMFiSigner 完全一致（iOS 27 同为公开 API，Reloc 即用此格式成功导入）。
         // RFC5915 SEC1 DER：ECPrivateKey { version=1, privateKey, [1] publicKey }
         let sec1DER = Self.rfc5915DER(scalar: scalar, publicKey: publicKey)
-
-        // 不同 iOS 版本对 SecKeyCreateWithData 的 EC 私钥格式要求不一，
-        // 逐个尝试并记录（iOS 27 上 X9.63 裸块会报 -50，DER 通常可过）。
-        // Reloc 的精确字节布局：04||X||Y||K（65B 公钥在前 + 32B 私钥标量在后），
-        // attributes: KeyType=ECSECPrimeRandom + KeyClass=Private + KeySize=256。
         let relocX963 = Data(publicKey) + scalar
         let attempts: [(String, Data, [CFString: Any])] = [
             ("Reloc 04||X||Y||K", relocX963, [
@@ -354,6 +346,26 @@ final class MFiSigner {
             }
             lastError = err?.takeRetainedValue().localizedDescription ?? "unknown"
             LogStore.shared.append("[mfi] SecKey 格式 \(name)（\(data.count)B）失败：\(lastError)")
+        }
+        LogStore.shared.append("[mfi] SecKey 全部失败，试 CryptoKit 兜底…")
+
+        // 兜底路线：CryptoKit（corecrypto 纯软件实现，不走 Security framework 导入限制）。
+        // CryptoKit x963Representation（private key）= 04||X||Y||K（公钥在前，private key 在尾），
+        // 与 SecKeyCreateWithData 的 04||K||X||Y 顺序相反！两种顺序都试。
+        let ckX963 = Data(publicKey) + scalar
+        do {
+            let ck = try P256.Signing.PrivateKey(x963Representation: ckX963)
+            LogStore.shared.append("[mfi] CryptoKit 私钥导入成功（x963 04||X||Y||K，\(ckX963.count)B）")
+            return (ck, nil)
+        } catch {
+            LogStore.shared.append("[mfi] CryptoKit 04||X||Y||K 失败：\(error.localizedDescription)")
+        }
+        do {
+            let ck = try P256.Signing.PrivateKey(x963Representation: sec1)
+            LogStore.shared.append("[mfi] CryptoKit 私钥导入成功（x963 04||K||X||Y）")
+            return (ck, nil)
+        } catch {
+            LogStore.shared.append("[mfi] CryptoKit 04||K||X||Y 也失败：\(error.localizedDescription)")
         }
         throw MFiSignerError.keychain("所有 EC 私钥格式均被拒（最后一个：\(lastError)）")
     }
