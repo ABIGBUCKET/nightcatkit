@@ -18,7 +18,7 @@
 		NC00000000000000000000007EB /* IAP2Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000007E /* IAP2Link.swift */; };
 		NC00000000000000000000007FB /* JoystickDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000007F /* JoystickDriver.swift */; };
 		NC000000000000000000000080B /* LiveCoreLocationMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000080 /* LiveCoreLocationMonitor.swift */; };
-		NC000000000000000000000081B /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000081 /* Localization.swift */; };
+		NC000000000000000000000081B /* RLLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000081 /* RLLocalization.swift */; };
 		NC000000000000000000000082B /* LocationRefreshPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000082 /* LocationRefreshPresenter.swift */; };
 		NC000000000000000000000083B /* NMEAGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000083 /* NMEAGenerator.swift */; };
 		NC000000000000000000000084B /* NominatimSearchClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000084 /* NominatimSearchClient.swift */; };
@@ -148,7 +148,7 @@
 		NC00000000000000000000007E /* IAP2Link.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IAP2Link.swift; sourceTree = "<group>"; };
 		NC00000000000000000000007F /* JoystickDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoystickDriver.swift; sourceTree = "<group>"; };
 		NC000000000000000000000080 /* LiveCoreLocationMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCoreLocationMonitor.swift; sourceTree = "<group>"; };
-		NC000000000000000000000081 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
+		NC000000000000000000000081 /* RLLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RLLocalization.swift; sourceTree = "<group>"; };
 		NC000000000000000000000082 /* LocationRefreshPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationRefreshPresenter.swift; sourceTree = "<group>"; };
 		NC000000000000000000000083 /* NMEAGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NMEAGenerator.swift; sourceTree = "<group>"; };
 		NC000000000000000000000084 /* NominatimSearchClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NominatimSearchClient.swift; sourceTree = "<group>"; };
@@ -355,7 +355,7 @@
 				NC00000000000000000000007E /* IAP2Link.swift */,
 				NC00000000000000000000007F /* JoystickDriver.swift */,
 				NC000000000000000000000080 /* LiveCoreLocationMonitor.swift */,
-				NC000000000000000000000081 /* Localization.swift */,
+				NC000000000000000000000081 /* RLLocalization.swift */,
 				NC000000000000000000000082 /* LocationRefreshPresenter.swift */,
 				NC000000000000000000000083 /* NMEAGenerator.swift */,
 				NC000000000000000000000084 /* NominatimSearchClient.swift */,
@@ -534,7 +534,7 @@
 				NC00000000000000000000007EB /* IAP2Link.swift in Sources */,
 				NC00000000000000000000007FB /* JoystickDriver.swift in Sources */,
 				NC000000000000000000000080B /* LiveCoreLocationMonitor.swift in Sources */,
-				NC000000000000000000000081B /* Localization.swift in Sources */,
+				NC000000000000000000000081B /* RLLocalization.swift in Sources */,
 				NC000000000000000000000082B /* LocationRefreshPresenter.swift in Sources */,
 				NC000000000000000000000083B /* NMEAGenerator.swift in Sources */,
 				NC000000000000000000000084B /* NominatimSearchClient.swift in Sources */,
