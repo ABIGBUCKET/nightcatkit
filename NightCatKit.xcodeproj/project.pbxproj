@@ -6,6 +6,37 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		NC000000000000000000000071B /* RLASN1DER.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000071 /* RLASN1DER.m */; };
+		NC000000000000000000000073B /* RLIAP2Wire.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000073 /* RLIAP2Wire.m */; };
+		NC000000000000000000000075B /* RLMFiSigner.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000075 /* RLMFiSigner.m */; };
+		NC000000000000000000000077B /* RLStreamSocket.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000077 /* RLStreamSocket.m */; };
+		NC000000000000000000000079B /* RLVirtualAccessoryTransport.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000079 /* RLVirtualAccessoryTransport.m */; };
+		NC00000000000000000000007AB /* AccessoryLocationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000007A /* AccessoryLocationSession.swift */; };
+		NC00000000000000000000007BB /* BackgroundKeepAlive.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000007B /* BackgroundKeepAlive.swift */; };
+		NC00000000000000000000007CB /* CredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000007C /* CredentialStore.swift */; };
+		NC00000000000000000000007DB /* GPXCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000007D /* GPXCodec.swift */; };
+		NC00000000000000000000007EB /* IAP2Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000007E /* IAP2Link.swift */; };
+		NC00000000000000000000007FB /* JoystickDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000007F /* JoystickDriver.swift */; };
+		NC000000000000000000000080B /* LiveCoreLocationMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000080 /* LiveCoreLocationMonitor.swift */; };
+		NC000000000000000000000081B /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000081 /* Localization.swift */; };
+		NC000000000000000000000082B /* LocationRefreshPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000082 /* LocationRefreshPresenter.swift */; };
+		NC000000000000000000000083B /* NMEAGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000083 /* NMEAGenerator.swift */; };
+		NC000000000000000000000084B /* NominatimSearchClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000084 /* NominatimSearchClient.swift */; };
+		NC000000000000000000000085B /* RelocViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000085 /* RelocViewModel.swift */; };
+		NC000000000000000000000086B /* TrajectoryEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000086 /* TrajectoryEngine.swift */; };
+		NC000000000000000000000087B /* AntiSnapbackRulesSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000087 /* AntiSnapbackRulesSheet.swift */; };
+		NC000000000000000000000088B /* ConfigurationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000088 /* ConfigurationView.swift */; };
+		NC000000000000000000000089B /* DocumentPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000089 /* DocumentPickerSheet.swift */; };
+		NC00000000000000000000008AB /* FavoriteEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000008A /* FavoriteEditorSheet.swift */; };
+		NC00000000000000000000008BB /* FreehandDrawingOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000008B /* FreehandDrawingOverlay.swift */; };
+		NC00000000000000000000008CB /* JoystickPadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000008C /* JoystickPadView.swift */; };
+		NC00000000000000000000008DB /* MapPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000008D /* MapPickerView.swift */; };
+		NC00000000000000000000008EB /* PlacesSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000008E /* PlacesSheet.swift */; };
+		NC00000000000000000000008FB /* ProtocolLogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000008F /* ProtocolLogsView.swift */; };
+		NC000000000000000000000090B /* RelocTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000090 /* RelocTheme.swift */; };
+		NC000000000000000000000091B /* WebMercatorMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000091 /* WebMercatorMapView.swift */; };
+		NC00000000000000000000009EB /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000098 /* Localizable.strings */; };
+		NC00000000000000000000009FB /* RelocAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000009F /* RelocAppIntents.swift */; };
 		NC000000000000000000000002B /* NightCatKitApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000002 /* NightCatKitApp.swift */; };
 		NC000000000000000000000003B /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000003 /* RootView.swift */; };
 		NC000000000000000000000004B /* LogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000004 /* LogStore.swift */; };
@@ -37,19 +68,12 @@
 		NC000000000000000000000018B /* AdLockStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000018 /* AdLockStore.swift */; };
 		NC000000000000000000000019B /* AdLockTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000019 /* AdLockTab.swift */; };
 		NC00000000000000000000001AB /* LocationTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001A /* LocationTab.swift */; };
-		NC00000000000000000000001BB /* LocationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001B /* LocationStore.swift */; };
-		NC00000000000000000000001CB /* GPXRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001C /* GPXRoute.swift */; };
-		NC00000000000000000000001DB /* NMEA.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001D /* NMEA.swift */; };
-		NC00000000000000000000001EB /* IAP2Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001E /* IAP2Link.swift */; };
-		NC00000000000000000000001FB /* MFiSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000001F /* MFiSigner.swift */; };
 		NC000000000000000000000020B /* worse_query.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000020 /* worse_query.m */; };
 		NC000000000000000000000021B /* GXEntitlementsReader.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000021 /* GXEntitlementsReader.m */; };
 		NC000000000000000000000022B /* GXCacheDirectory.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000022 /* GXCacheDirectory.m */; };
 		NC000000000000000000000023B /* GXCustomizationAccess.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000023 /* GXCustomizationAccess.m */; };
 		NC000000000000000000000024B /* GXLaunchServicesDatabase.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000024 /* GXLaunchServicesDatabase.m */; };
 		NC000000000000000000000025B /* GXLaunchServicesParser.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000025 /* GXLaunchServicesParser.m */; };
-		NC000000000000000000000026B /* NCVirtualTransport.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000026 /* NCVirtualTransport.m */; };
-		NC000000000000000000000027B /* NCIAP2Wire.m in Sources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000027 /* NCIAP2Wire.m */; };
 		NC000000000000000000000028B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000028 /* Assets.xcassets */; };
 		NC000000000000000000000029B /* certificate.p7b in Resources */ = {isa = PBXBuildFile; fileRef = NC000000000000000000000029 /* certificate.p7b */; };
 		NC00000000000000000000002AB /* identity.pk8 in Resources */ = {isa = PBXBuildFile; fileRef = NC00000000000000000000002A /* identity.pk8 */; };
@@ -88,27 +112,18 @@
 		NC000000000000000000000018 /* AdLockStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdLockStore.swift; sourceTree = "<group>"; };
 		NC000000000000000000000019 /* AdLockTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdLockTab.swift; sourceTree = "<group>"; };
 		NC00000000000000000000001A /* LocationTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationTab.swift; sourceTree = "<group>"; };
-		NC00000000000000000000001B /* LocationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationStore.swift; sourceTree = "<group>"; };
-		NC00000000000000000000001C /* GPXRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPXRoute.swift; sourceTree = "<group>"; };
-		NC00000000000000000000001D /* NMEA.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NMEA.swift; sourceTree = "<group>"; };
-		NC00000000000000000000001E /* IAP2Link.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IAP2Link.swift; sourceTree = "<group>"; };
-		NC00000000000000000000001F /* MFiSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MFiSigner.swift; sourceTree = "<group>"; };
 		NC000000000000000000000020 /* worse_query.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = worse_query.m; sourceTree = "<group>"; };
 		NC000000000000000000000021 /* GXEntitlementsReader.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXEntitlementsReader.m; sourceTree = "<group>"; };
 		NC000000000000000000000022 /* GXCacheDirectory.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXCacheDirectory.m; sourceTree = "<group>"; };
 		NC000000000000000000000023 /* GXCustomizationAccess.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXCustomizationAccess.m; sourceTree = "<group>"; };
 		NC000000000000000000000024 /* GXLaunchServicesDatabase.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXLaunchServicesDatabase.m; sourceTree = "<group>"; };
 		NC000000000000000000000025 /* GXLaunchServicesParser.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GXLaunchServicesParser.m; sourceTree = "<group>"; };
-		NC000000000000000000000026 /* NCVirtualTransport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NCVirtualTransport.m; sourceTree = "<group>"; };
-		NC000000000000000000000027 /* NCIAP2Wire.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NCIAP2Wire.m; sourceTree = "<group>"; };
 		NC00000000000000000000002B /* worse_query.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = worse_query.h; sourceTree = "<group>"; };
 		NC00000000000000000000002C /* GXEntitlementsReader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXEntitlementsReader.h; sourceTree = "<group>"; };
 		NC00000000000000000000002D /* GXCacheDirectory.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXCacheDirectory.h; sourceTree = "<group>"; };
 		NC00000000000000000000002E /* GXCustomizationAccess.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXCustomizationAccess.h; sourceTree = "<group>"; };
 		NC00000000000000000000002F /* GXLaunchServicesDatabase.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXLaunchServicesDatabase.h; sourceTree = "<group>"; };
 		NC000000000000000000000030 /* GXLaunchServicesParser.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GXLaunchServicesParser.h; sourceTree = "<group>"; };
-		NC000000000000000000000031 /* NCVirtualTransport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NCVirtualTransport.h; sourceTree = "<group>"; };
-		NC000000000000000000000032 /* NCIAP2Wire.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NCIAP2Wire.h; sourceTree = "<group>"; };
 		NC000000000000000000000033 /* Bridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Bridge.h; sourceTree = "<group>"; };
 		NC000000000000000000000028 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		NC000000000000000000000029 /* certificate.p7b */ = {isa = PBXFileReference; lastKnownFileType = file; path = certificate.p7b; sourceTree = "<group>"; };
@@ -116,6 +131,47 @@
 		NC000000000000000000000034 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		NC000000000000000000000035 /* NightCatKit.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NightCatKit.entitlements; sourceTree = "<group>"; };
 		NC000000000000000000000036 /* NightCatKit.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NightCatKit.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		NC000000000000000000000070 /* RLASN1DER.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RLASN1DER.h; sourceTree = "<group>"; };
+		NC000000000000000000000071 /* RLASN1DER.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RLASN1DER.m; sourceTree = "<group>"; };
+		NC000000000000000000000072 /* RLIAP2Wire.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RLIAP2Wire.h; sourceTree = "<group>"; };
+		NC000000000000000000000073 /* RLIAP2Wire.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RLIAP2Wire.m; sourceTree = "<group>"; };
+		NC000000000000000000000074 /* RLMFiSigner.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RLMFiSigner.h; sourceTree = "<group>"; };
+		NC000000000000000000000075 /* RLMFiSigner.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RLMFiSigner.m; sourceTree = "<group>"; };
+		NC000000000000000000000076 /* RLStreamSocket.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RLStreamSocket.h; sourceTree = "<group>"; };
+		NC000000000000000000000077 /* RLStreamSocket.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RLStreamSocket.m; sourceTree = "<group>"; };
+		NC000000000000000000000078 /* RLVirtualAccessoryTransport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RLVirtualAccessoryTransport.h; sourceTree = "<group>"; };
+		NC000000000000000000000079 /* RLVirtualAccessoryTransport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RLVirtualAccessoryTransport.m; sourceTree = "<group>"; };
+		NC00000000000000000000007A /* AccessoryLocationSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessoryLocationSession.swift; sourceTree = "<group>"; };
+		NC00000000000000000000007B /* BackgroundKeepAlive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundKeepAlive.swift; sourceTree = "<group>"; };
+		NC00000000000000000000007C /* CredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStore.swift; sourceTree = "<group>"; };
+		NC00000000000000000000007D /* GPXCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPXCodec.swift; sourceTree = "<group>"; };
+		NC00000000000000000000007E /* IAP2Link.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IAP2Link.swift; sourceTree = "<group>"; };
+		NC00000000000000000000007F /* JoystickDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoystickDriver.swift; sourceTree = "<group>"; };
+		NC000000000000000000000080 /* LiveCoreLocationMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCoreLocationMonitor.swift; sourceTree = "<group>"; };
+		NC000000000000000000000081 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
+		NC000000000000000000000082 /* LocationRefreshPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationRefreshPresenter.swift; sourceTree = "<group>"; };
+		NC000000000000000000000083 /* NMEAGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NMEAGenerator.swift; sourceTree = "<group>"; };
+		NC000000000000000000000084 /* NominatimSearchClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NominatimSearchClient.swift; sourceTree = "<group>"; };
+		NC000000000000000000000085 /* RelocViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelocViewModel.swift; sourceTree = "<group>"; };
+		NC000000000000000000000086 /* TrajectoryEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrajectoryEngine.swift; sourceTree = "<group>"; };
+		NC00000000000000000000009F /* RelocAppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelocAppIntents.swift; sourceTree = "<group>"; };
+		NC000000000000000000000087 /* AntiSnapbackRulesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiSnapbackRulesSheet.swift; sourceTree = "<group>"; };
+		NC000000000000000000000088 /* ConfigurationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationView.swift; sourceTree = "<group>"; };
+		NC000000000000000000000089 /* DocumentPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentPickerSheet.swift; sourceTree = "<group>"; };
+		NC00000000000000000000008A /* FavoriteEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoriteEditorSheet.swift; sourceTree = "<group>"; };
+		NC00000000000000000000008B /* FreehandDrawingOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreehandDrawingOverlay.swift; sourceTree = "<group>"; };
+		NC00000000000000000000008C /* JoystickPadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoystickPadView.swift; sourceTree = "<group>"; };
+		NC00000000000000000000008D /* MapPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapPickerView.swift; sourceTree = "<group>"; };
+		NC00000000000000000000008E /* PlacesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacesSheet.swift; sourceTree = "<group>"; };
+		NC00000000000000000000008F /* ProtocolLogsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolLogsView.swift; sourceTree = "<group>"; };
+		NC000000000000000000000090 /* RelocTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelocTheme.swift; sourceTree = "<group>"; };
+		NC000000000000000000000091 /* WebMercatorMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebMercatorMapView.swift; sourceTree = "<group>"; };
+		NC000000000000000000000092 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "Localizable.strings"; path = "en.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		NC000000000000000000000093 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "Localizable.strings"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		NC000000000000000000000094 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "Localizable.strings"; path = "zh-Hant.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		NC000000000000000000000095 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "Localizable.strings"; path = "ja.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		NC000000000000000000000096 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "Localizable.strings"; path = "ko.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		NC000000000000000000000097 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "Localizable.strings"; path = "ar.lproj/Localizable.strings"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -242,18 +298,98 @@
 			isa = PBXGroup;
 			children = (
 				NC00000000000000000000001A /* LocationTab.swift */,
-				NC00000000000000000000001B /* LocationStore.swift */,
-				NC00000000000000000000001C /* GPXRoute.swift */,
-				NC00000000000000000000001D /* NMEA.swift */,
-				NC00000000000000000000001E /* IAP2Link.swift */,
-				NC00000000000000000000001F /* MFiSigner.swift */,
-				NC000000000000000000000026 /* NCVirtualTransport.m */,
-				NC000000000000000000000027 /* NCIAP2Wire.m */,
-				NC000000000000000000000031 /* NCVirtualTransport.h */,
-				NC000000000000000000000032 /* NCIAP2Wire.h */,
 				NC000000000000000000000042 /* MFi */,
+				NC000000000000000000000099 /* RelocCore */,
+				NC00000000000000000000009C /* RelocUI */,
+				NC00000000000000000000009D /* RelocResources */,
 			);
 			path = Location;
+			sourceTree = "<group>";
+		};
+		NC000000000000000000000098 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				NC000000000000000000000092 /* Localizable.strings */,
+				NC000000000000000000000093 /* Localizable.strings */,
+				NC000000000000000000000094 /* Localizable.strings */,
+				NC000000000000000000000095 /* Localizable.strings */,
+				NC000000000000000000000096 /* Localizable.strings */,
+				NC000000000000000000000097 /* Localizable.strings */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		NC000000000000000000000099 /* RelocCore */ = {
+			isa = PBXGroup;
+			children = (
+				NC00000000000000000000009A /* ObjC */,
+				NC00000000000000000000009B /* Swift */,
+			);
+			path = RelocCore;
+			sourceTree = "<group>";
+		};
+		NC00000000000000000000009A /* ObjC */ = {
+			isa = PBXGroup;
+			children = (
+				NC000000000000000000000070 /* RLASN1DER.h */,
+				NC000000000000000000000071 /* RLASN1DER.m */,
+				NC000000000000000000000072 /* RLIAP2Wire.h */,
+				NC000000000000000000000073 /* RLIAP2Wire.m */,
+				NC000000000000000000000074 /* RLMFiSigner.h */,
+				NC000000000000000000000075 /* RLMFiSigner.m */,
+				NC000000000000000000000076 /* RLStreamSocket.h */,
+				NC000000000000000000000077 /* RLStreamSocket.m */,
+				NC000000000000000000000078 /* RLVirtualAccessoryTransport.h */,
+				NC000000000000000000000079 /* RLVirtualAccessoryTransport.m */,
+			);
+			path = ObjC;
+			sourceTree = "<group>";
+		};
+		NC00000000000000000000009B /* Swift */ = {
+			isa = PBXGroup;
+			children = (
+				NC00000000000000000000007A /* AccessoryLocationSession.swift */,
+				NC00000000000000000000007B /* BackgroundKeepAlive.swift */,
+				NC00000000000000000000007C /* CredentialStore.swift */,
+				NC00000000000000000000007D /* GPXCodec.swift */,
+				NC00000000000000000000007E /* IAP2Link.swift */,
+				NC00000000000000000000007F /* JoystickDriver.swift */,
+				NC000000000000000000000080 /* LiveCoreLocationMonitor.swift */,
+				NC000000000000000000000081 /* Localization.swift */,
+				NC000000000000000000000082 /* LocationRefreshPresenter.swift */,
+				NC000000000000000000000083 /* NMEAGenerator.swift */,
+				NC000000000000000000000084 /* NominatimSearchClient.swift */,
+				NC000000000000000000000085 /* RelocViewModel.swift */,
+				NC000000000000000000000086 /* TrajectoryEngine.swift */,
+				NC00000000000000000000009F /* RelocAppIntents.swift */,
+			);
+			path = Swift;
+			sourceTree = "<group>";
+		};
+		NC00000000000000000000009C /* RelocUI */ = {
+			isa = PBXGroup;
+			children = (
+				NC000000000000000000000087 /* AntiSnapbackRulesSheet.swift */,
+				NC000000000000000000000088 /* ConfigurationView.swift */,
+				NC000000000000000000000089 /* DocumentPickerSheet.swift */,
+				NC00000000000000000000008A /* FavoriteEditorSheet.swift */,
+				NC00000000000000000000008B /* FreehandDrawingOverlay.swift */,
+				NC00000000000000000000008C /* JoystickPadView.swift */,
+				NC00000000000000000000008D /* MapPickerView.swift */,
+				NC00000000000000000000008E /* PlacesSheet.swift */,
+				NC00000000000000000000008F /* ProtocolLogsView.swift */,
+				NC000000000000000000000090 /* RelocTheme.swift */,
+				NC000000000000000000000091 /* WebMercatorMapView.swift */,
+			);
+			path = RelocUI;
+			sourceTree = "<group>";
+		};
+		NC00000000000000000000009D /* RelocResources */ = {
+			isa = PBXGroup;
+			children = (
+				NC000000000000000000000098 /* Localizable.strings */,
+			);
+			path = RelocResources;
 			sourceTree = "<group>";
 		};
 		NC000000000000000000000042 /* MFi */ = {
@@ -311,8 +447,14 @@
 			developmentRegion = zh_CN;
 			hasScannedForEncodings = 0;
 			knownRegions = (
-				zh_CN,
+				en,
 				Base,
+				ja,
+				ko,
+				zh_CN,
+				zh-Hans,
+				zh-Hant,
+				ar,
 			);
 			mainGroup = NC000000000000000000000038 /* = main group */;
 			productRefGroup = NC00000000000000000000003A /* Products */;
@@ -332,6 +474,7 @@
 				NC000000000000000000000028B /* Assets.xcassets in Resources */,
 				NC000000000000000000000029B /* certificate.p7b in Resources */,
 				NC00000000000000000000002AB /* identity.pk8 in Resources */,
+				NC00000000000000000000009EB /* Localizable.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -371,11 +514,6 @@
 				NC000000000000000000000018B /* AdLockStore.swift in Sources */,
 				NC000000000000000000000019B /* AdLockTab.swift in Sources */,
 				NC00000000000000000000001AB /* LocationTab.swift in Sources */,
-				NC00000000000000000000001BB /* LocationStore.swift in Sources */,
-				NC00000000000000000000001CB /* GPXRoute.swift in Sources */,
-				NC00000000000000000000001DB /* NMEA.swift in Sources */,
-				NC00000000000000000000001EB /* IAP2Link.swift in Sources */,
-				NC00000000000000000000001FB /* MFiSigner.swift in Sources */,
 				NC000000000000000000000020B /* worse_query.m in Sources */,
 				NC000000000000000000000054B /* Hotd0g.swift in Sources */,
 				NC000000000000000000000055B /* Hotd0gShim.m in Sources */,
@@ -384,8 +522,36 @@
 				NC000000000000000000000023B /* GXCustomizationAccess.m in Sources */,
 				NC000000000000000000000024B /* GXLaunchServicesDatabase.m in Sources */,
 				NC000000000000000000000025B /* GXLaunchServicesParser.m in Sources */,
-				NC000000000000000000000026B /* NCVirtualTransport.m in Sources */,
-				NC000000000000000000000027B /* NCIAP2Wire.m in Sources */,
+				NC000000000000000000000071B /* RLASN1DER.m in Sources */,
+				NC000000000000000000000073B /* RLIAP2Wire.m in Sources */,
+				NC000000000000000000000075B /* RLMFiSigner.m in Sources */,
+				NC000000000000000000000077B /* RLStreamSocket.m in Sources */,
+				NC000000000000000000000079B /* RLVirtualAccessoryTransport.m in Sources */,
+				NC00000000000000000000007AB /* AccessoryLocationSession.swift in Sources */,
+				NC00000000000000000000007BB /* BackgroundKeepAlive.swift in Sources */,
+				NC00000000000000000000007CB /* CredentialStore.swift in Sources */,
+				NC00000000000000000000007DB /* GPXCodec.swift in Sources */,
+				NC00000000000000000000007EB /* IAP2Link.swift in Sources */,
+				NC00000000000000000000007FB /* JoystickDriver.swift in Sources */,
+				NC000000000000000000000080B /* LiveCoreLocationMonitor.swift in Sources */,
+				NC000000000000000000000081B /* Localization.swift in Sources */,
+				NC000000000000000000000082B /* LocationRefreshPresenter.swift in Sources */,
+				NC000000000000000000000083B /* NMEAGenerator.swift in Sources */,
+				NC000000000000000000000084B /* NominatimSearchClient.swift in Sources */,
+				NC000000000000000000000085B /* RelocViewModel.swift in Sources */,
+				NC000000000000000000000086B /* TrajectoryEngine.swift in Sources */,
+				NC00000000000000000000009FB /* RelocAppIntents.swift in Sources */,
+				NC000000000000000000000087B /* AntiSnapbackRulesSheet.swift in Sources */,
+				NC000000000000000000000088B /* ConfigurationView.swift in Sources */,
+				NC000000000000000000000089B /* DocumentPickerSheet.swift in Sources */,
+				NC00000000000000000000008AB /* FavoriteEditorSheet.swift in Sources */,
+				NC00000000000000000000008BB /* FreehandDrawingOverlay.swift in Sources */,
+				NC00000000000000000000008CB /* JoystickPadView.swift in Sources */,
+				NC00000000000000000000008DB /* MapPickerView.swift in Sources */,
+				NC00000000000000000000008EB /* PlacesSheet.swift in Sources */,
+				NC00000000000000000000008FB /* ProtocolLogsView.swift in Sources */,
+				NC000000000000000000000090B /* RelocTheme.swift in Sources */,
+				NC000000000000000000000091B /* WebMercatorMapView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -445,11 +611,11 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = NightCatKit/NightCatKit.entitlements;
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NightCatKit/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "夜猫工具箱";
-				MARKETING_VERSION = 1.9.30;
+				MARKETING_VERSION = 1.9.31;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nightcat.kit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -464,11 +630,11 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = NightCatKit/NightCatKit.entitlements;
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 37;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NightCatKit/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "夜猫工具箱";
-				MARKETING_VERSION = 1.9.30;
+				MARKETING_VERSION = 1.9.31;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nightcat.kit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
