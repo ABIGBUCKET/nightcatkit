@@ -29,28 +29,68 @@ struct RootView: View {
 
 // MARK: - 夜猫统一视觉（NCUI）
 
-/// 全局配色：原生质感 + 夜猫靛紫强调色（浅色/深色自适应）。
+/// 全局配色：与定位页（Reloc）同一套设计语言——蓝 #2B73F5 强调色 + emerald/amber/crimson 语义色。
+/// 强调色与语义色直接复用 RelocTheme 的 token，保证全 App 视觉完全一致。
 enum NCTheme {
-    static let accent = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.60, green: 0.54, blue: 1.00, alpha: 1)
-            : UIColor(red: 0.35, green: 0.29, blue: 0.85, alpha: 1)
-    })
+    static let accent = RelocTheme.accent
+    static let accentDeep = RelocTheme.accentDeep
+    static let emerald = RelocTheme.emerald
+    static let amber = RelocTheme.amber
+    static let crimson = RelocTheme.crimson
+
+    static var accentGradient: LinearGradient { RelocTheme.accentGradient }
+    static var emeraldGradient: LinearGradient { RelocTheme.emeraldGradient }
+    static var crimsonGradient: LinearGradient { RelocTheme.crimsonGradient }
 }
 
-/// 状态语义：正常 / 注意 / 异常 / 中性。
+/// 状态语义：正常 / 注意 / 异常 / 中性（颜色与 Reloc 语义色一致）。
 enum NCStatusTone: Equatable {
     case ok, warn, bad, idle
 
     var color: Color {
         switch self {
-        case .ok: return .green
-        case .warn: return .orange
-        case .bad: return .red
+        case .ok: return NCTheme.emerald
+        case .warn: return NCTheme.amber
+        case .bad: return NCTheme.crimson
         case .idle: return .secondary
         }
     }
 }
+
+/// 主操作按钮样式：与 Reloc 的渐变 CTA 同款（渐变胶囊 + 触感反馈），用于 List/Form 内的大按钮。
+struct NCPrimaryButtonStyle: ButtonStyle {
+    var gradient: LinearGradient = NCTheme.accentGradient
+    var iconName: String? = nil
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 7) {
+            if let iconName {
+                Image(systemName: iconName)
+                    .font(.subheadline.weight(.bold))
+            }
+            configuration.label
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(gradient)
+        )
+        .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
+        .scaleEffect(configuration.isPressed ? 0.97 : 1)
+        .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
+
+/// 主按钮点击统一触感（与 Reloc 一致）。
+func NCHapticLight() { RelocTheme.hapticLight() }
+func NCHapticMedium() { RelocTheme.hapticMedium() }
+func NCHapticSuccess() { RelocTheme.hapticSuccess() }
 
 /// 统一状态行：标题 + 语义圆点 + 值。
 struct NCStatusRow: View {

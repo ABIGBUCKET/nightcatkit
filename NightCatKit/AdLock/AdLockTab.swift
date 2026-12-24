@@ -155,13 +155,12 @@ struct AdLockTabView: View {
     private var scanSection: some View {
         Section {
             Button {
+                NCHapticMedium()
                 store.scan()
             } label: {
                 Label("扫描全机容器", systemImage: "magnifyingglass.circle.fill")
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(NCTheme.accent)
+            .buttonStyle(NCPrimaryButtonStyle())
             .disabled(store.busy)
 
             Button {
@@ -183,7 +182,7 @@ struct AdLockTabView: View {
             .disabled(store.busy || (store.hits.isEmpty && store.lockedCount == 0))
         } footer: {
             if let err = store.lastScanError {
-                Text("扫描错误：\(err)").foregroundStyle(.red)
+                Text("扫描错误：\(err)").foregroundStyle(NCTheme.crimson)
             } else if store.busy {
                 Text(store.progressText.isEmpty ? "正在扫描…" : store.progressText)
             } else {
@@ -202,7 +201,7 @@ struct AdLockTabView: View {
                     ForEach(riskyHits) { hit in hitRow(hit) }
                 } header: {
                     Label("高风险 \(riskyHits.count) 项 · 锁死可能致目标 App 闪退", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(NCTheme.amber)
                 } footer: {
                     Text("以上目标已知锁死会让对应 App 启动闪退，默认只「清空（不锁）」。决定要锁时，再点该项的「清空并锁死」，或在「状态」里开「允许锁死高风险目标」一次性放行。")
                 }
@@ -224,10 +223,10 @@ struct AdLockTabView: View {
                 if hit.rule.risky {
                     Text("闪退风险").font(.caption2)
                         .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(Color.orange.opacity(0.15)).cornerRadius(4)
+                        .background(NCTheme.amber.opacity(0.15)).cornerRadius(4)
                 }
                 if hit.locked {
-                    Text("已锁死 \(hit.mode)").font(.caption2).foregroundStyle(.green)
+                    Text("已锁死 \(hit.mode)").font(.caption2).foregroundStyle(NCTheme.emerald)
                 } else if hit.exists {
                     Text("可清空 · \(byteText(hit.sizeBytes))").font(.caption2).foregroundStyle(.secondary)
                 }
@@ -264,14 +263,14 @@ struct AdLockTabView: View {
                         w.remove(hit.containerID)
                         store.whitelistedBundles = w
                         store.objectWillChange.send()
-                    }.tint(.orange)
+                    }.tint(NCTheme.amber)
                 } else {
                     Button("白名单") {
                         var w = store.whitelistedBundles
                         w.insert(hit.containerID)
                         store.whitelistedBundles = w
                         store.objectWillChange.send()
-                    }.tint(.blue)
+                    }.tint(NCTheme.accent)
                 }
             }
         }

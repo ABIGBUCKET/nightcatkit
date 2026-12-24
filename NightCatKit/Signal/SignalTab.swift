@@ -106,6 +106,7 @@ struct SignalTabView: View {
     private var systemSection: some View {
         Section {
             Button {
+                NCHapticLight()
                 showRespring = true
             } label: {
                 Label("注销（刷新 SpringBoard）", systemImage: "arrow.clockwise.circle.fill")

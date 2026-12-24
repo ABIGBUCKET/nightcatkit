@@ -193,17 +193,16 @@ struct BeautifyView: View {
     private var applySection: some View {
         Section {
             Button {
+                NCHapticMedium()
                 apply()
             } label: {
                 if busy {
-                    HStack { ProgressView().padding(.trailing, 6); Text("写入中…") }
+                    HStack(spacing: 7) { ProgressView().tint(.white); Text("写入中…") }
                 } else {
                     Label("写入美化档案", systemImage: "sparkles")
-                        .frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(NCTheme.accent)
+            .buttonStyle(NCPrimaryButtonStyle())
             .disabled(busy || store.busy || !config.hasAnyArchiveOverride)
         }
     }

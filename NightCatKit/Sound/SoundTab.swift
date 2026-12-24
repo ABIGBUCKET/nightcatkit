@@ -70,7 +70,7 @@ struct SoundTabView: View {
             case .failed(let text):
                 VStack(alignment: .leading, spacing: 6) {
                     Text("目标容器").font(.footnote)
-                    Text(text).font(.footnote).foregroundStyle(Color.orange)
+                    Text(text).font(.footnote).foregroundStyle(NCTheme.amber)
                 }
             }
         }

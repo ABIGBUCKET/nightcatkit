@@ -226,7 +226,7 @@ struct NamedOverrideView: View {
                     .font(.system(.body, design: .monospaced))
                 if !name.isEmpty && !nameValid {
                     Text("文件名只能包含字母、数字、点号，且扩展名必须是 wav/caf/aif/aiff/m4a/mp3/aac/flac。")
-                        .font(.footnote).foregroundStyle(.orange)
+                        .font(.footnote).foregroundStyle(NCTheme.amber)
                 }
             } header: {
                 Text("提示音文件名（含扩展名）")

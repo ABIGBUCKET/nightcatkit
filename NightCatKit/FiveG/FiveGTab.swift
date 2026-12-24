@@ -79,9 +79,9 @@ struct FiveGTabView: View {
             Text("状态")
         } footer: {
             if !store.status.osSupported {
-                Text("本工具只支持 iOS 27 及以上。").foregroundStyle(.red)
+                Text("本工具只支持 iOS 27 及以上。").foregroundStyle(NCTheme.crimson)
             } else if !store.status.escapeUsable {
-                Text("沙盒逃逸不可用：请确认用 SideStore / AltStore / Feather 侧载且签名保留了 group.com.nightcat.kit。").foregroundStyle(.red)
+                Text("沙盒逃逸不可用：请确认用 SideStore / AltStore / Feather 侧载且签名保留了 group.com.nightcat.kit。").foregroundStyle(NCTheme.crimson)
             }
         }
     }
@@ -120,15 +120,12 @@ struct FiveGTabView: View {
     private var oneClickSection: some View {
         Section {
             Button {
+                NCHapticMedium()
                 runOneClick()
             } label: {
                 Label("一键开启 5G + 副卡省电", systemImage: "antenna.radiowaves.left.and.right")
-                    .frame(maxWidth: .infinity)
-                    .bold()
             }
-            .buttonStyle(.borderedProminent)
-            .tint(NCTheme.accent)
-            .controlSize(.large)
+            .buttonStyle(NCPrimaryButtonStyle(gradient: NCTheme.emeraldGradient))
             .disabled(store.busy || !store.status.escapeUsable)
 
             if store.busy {
@@ -363,6 +360,7 @@ struct FiveGAdvancedView: View {
         Section {
             Button {
                 tryRun {
+                    NCHapticMedium()
                     try store.apply(options: CarrierOptions(
                         freeRoaming: freeRoaming,
                         standalone5G: standalone5G,
@@ -371,10 +369,9 @@ struct FiveGAdvancedView: View {
                     showRebootTip = true
                 }
             } label: {
-                Text("应用更改（写入所选文件）").frame(maxWidth: .infinity).bold()
+                Label("应用更改（写入所选文件）", systemImage: "square.and.arrow.down.fill")
             }
-            .buttonStyle(.borderedProminent)
-            .tint(NCTheme.accent)
+            .buttonStyle(NCPrimaryButtonStyle())
             .disabled(store.busy || !store.status.escapeUsable)
 
             Button {
@@ -435,7 +432,7 @@ struct FiveGAdvancedView: View {
             if let key = file.versionKey, let v = file.version {
                 Text("\(key) = \(v)").font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("未找到版本号键").font(.caption).foregroundStyle(.orange)
+                Text("未找到版本号键").font(.caption).foregroundStyle(NCTheme.amber)
             }
             HStack {
                 Button("追加数字") { tryRun { try store.bumpIPCCVersion(file, mode: "digit") } }
@@ -499,7 +496,7 @@ private struct FileRow: View {
                 Text(file.name).font(.system(size: 12, design: .monospaced))
                 HStack(spacing: 8) {
                     if file.matched {
-                        Text("PLMN 匹配").font(.caption2).foregroundColor(.green)
+                        Text("PLMN 匹配").font(.caption2).foregroundColor(NCTheme.emerald)
                     }
                     if file.state.freeRoaming { tag("免漫游") }
                     if file.state.standalone5G { tag("独立5G") }

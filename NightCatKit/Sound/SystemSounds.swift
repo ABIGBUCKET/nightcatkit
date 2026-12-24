@@ -700,9 +700,9 @@ struct CallToneView: View {
                         }
                         Spacer()
                         if s.silenced {
-                            Text("已静音").font(.caption2.weight(.semibold)).foregroundStyle(.green)
+                            Text("已静音").font(.caption2.weight(.semibold)).foregroundStyle(NCTheme.emerald)
                         } else if s.exists {
-                            Text("原声").font(.caption2).foregroundStyle(.orange)
+                            Text("原声").font(.caption2).foregroundStyle(NCTheme.amber)
                         } else {
                             Text("缺失").font(.caption2).foregroundStyle(.secondary)
                         }
@@ -710,18 +710,17 @@ struct CallToneView: View {
                 }
                 if !model.legacyFiles.isEmpty {
                     Text("旧版改名残留：\(model.legacyFiles.count) 个（点「静音」或「恢复」会自动还原）")
-                        .font(.caption2).foregroundStyle(.orange)
+                        .font(.caption2).foregroundStyle(NCTheme.amber)
                 }
             }
             Section {
                 Button {
+                    NCHapticMedium()
                     model.silence()
                 } label: {
                     Label("关闭通话录音提示音（静音覆盖）", systemImage: "bell.slash.fill")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(NCTheme.accent)
+                .buttonStyle(NCPrimaryButtonStyle())
                 .disabled(model.busy || !model.reachable)
 
                 Button {
