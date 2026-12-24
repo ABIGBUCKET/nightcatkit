@@ -53,7 +53,8 @@ struct RLIAP2Packet {
         out.append(sequence)
         out.append(acknowledgement)
         out.append(session)
-        let head = [UInt8](out)        out.append(RLIAP2Packet.checksum(Array(head[0..<8])))
+        let head = [UInt8](out)
+        out.append(RLIAP2Packet.checksum(Array(head[0..<8])))
         if !payload.isEmpty {
             out.append(payload)
             out.append(RLIAP2Packet.checksum([UInt8](payload)))
@@ -374,8 +375,8 @@ final class IAP2Link {
 
     private func writePacket(_ packet: RLIAP2Packet, timeout: Double?) throws {
         guard let sock = socket else { throw NCIAP2Error.link("socket closed") }
-        // ObjC writeData:timeout:error: 被 Swift 导入为 throws（BOOL+error 约定 → Void）
-        try sock.writeData(packet.encode(), timeout: timeout ?? min(retransmitSeconds, 2.0))
+        // ObjC writeData:timeout:error: 导入为 write(_:timeout:) throws（BOOL+error 约定 → Void）
+        try sock.write(packet.encode(), timeout: timeout ?? min(retransmitSeconds, 2.0))
     }
 
     private func readPacket(timeout: Double) throws -> RLIAP2Packet? {
@@ -392,7 +393,7 @@ final class IAP2Link {
         let length = try RLIAP2Packet.validateHeaderData(data)
         if length > 9 {
             do {
-                let rest = try sock.readExactLength(length - 9, timeout: min(timeout, 0.2), timedOut: &timedOut)
+                let rest = try sock.readExactLength(UInt(length - 9), timeout: min(timeout, 0.2), timedOut: &timedOut)
                 data.append(rest)
             } catch {
                 if timedOut { throw NCIAP2Error.link("Truncated link payload") }

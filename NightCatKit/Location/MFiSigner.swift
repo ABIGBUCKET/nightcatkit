@@ -89,10 +89,16 @@ struct Prehashed32: Digest {
     init() { self.bytes = [UInt8](repeating: 0, count: 32) }
     init(_ b: [UInt8]) { self.bytes = b }
 
+    static var byteCount: Int { 32 }
+
     var startIndex: Int { 0 }
     var endIndex: Int { bytes.count }
     subscript(position: Int) -> UInt8 { bytes[position] }
     var description: String { bytes.map { String(format: "%02x", $0) }.joined() }
+
+    func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
+        try bytes.withUnsafeBytes(body)
+    }
 }
 
 // MARK: - 签名器
@@ -139,7 +145,7 @@ final class MFiSigner {
                                                   challenge as CFData, &error) else {
                 throw MFiSignerError.keychain(error?.takeRetainedValue().localizedDescription ?? "signing failed")
             }
-            return Self.derECDSASignatureToRawRS(der as Data)
+            return try Self.derECDSASignatureToRawRS(der as Data)
         }
         if let ck = ckKey {
             // CryptoKit 兜底：挑战已是 32B SHA-256 摘要（Reloc 用 DigestX962）。
