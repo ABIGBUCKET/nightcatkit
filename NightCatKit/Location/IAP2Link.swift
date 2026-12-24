@@ -82,7 +82,8 @@ struct RLIAP2Packet {
         if length > 9 {
             guard length >= 11 else { throw NCIAP2Error.link("Bad link length") }
             payload = Data(bytes[9..<(length - 1)])
-            guard checksum(Array(bytes[9..<length])) == bytes[length - 1] else { throw NCIAP2Error.link("Bad link payload or checksum") }
+            // 校验和只对 payload 本身求和（不含校验和字节）：0 - sum(payload) == 末字节
+            guard checksum(Array(bytes[9..<(length - 1)])) == bytes[length - 1] else { throw NCIAP2Error.link("Bad link payload or checksum") }
         }
         return RLIAP2Packet(flags: bytes[4], sequence: bytes[5], acknowledgement: bytes[6],
                             session: bytes[7], payload: payload)
@@ -418,7 +419,8 @@ final class IAP2Link {
                 guard pkt.flags >= 0xC0 else { continue }
                 guard pkt.acknowledgement == sequence else { continue }
                 let p = [UInt8](pkt.payload)
-                guard p.count >= 10, p[0] == 1, p[1] != 0,
+                // Reloc 精确校验：payload.count > 12，p0==1，p1!=0，BE16(p[2..3])>=0xb
+                guard p.count > 12, p[0] == 1, p[1] != 0,
                       (Int(p[2]) << 8) | Int(p[3]) >= 0xb else {
                     throw NCIAP2Error.link("Invalid handshake acknowledgement or parameters")
                 }
